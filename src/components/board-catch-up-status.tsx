@@ -121,6 +121,75 @@ function useBackgroundActivity(): BackgroundActivity | null {
 
 const fmt = (n: number) => n.toLocaleString("en-US");
 
+/**
+ * Small Stop button for a block in the panel. Sends the request, then tells the
+ * panel to re-read at once so the block changes without waiting for the next poll.
+ * Says so in place when the request fails, instead of failing silently.
+ */
+function StopButton({
+  label,
+  busyLabel,
+  busy,
+  onStop,
+  describedBy,
+}: {
+  label: string;
+  busyLabel: string;
+  busy: boolean;
+  onStop: () => Promise<boolean>;
+  describedBy: string;
+}) {
+  const [sending, setSending] = useState(false);
+  const [failed, setFailed] = useState(false);
+  const working = busy || sending;
+  return (
+    <div className="flex items-center justify-end gap-3">
+      {failed ? (
+        <p className="text-xs text-muted" role="alert">
+          Could not stop it. Try again.
+        </p>
+      ) : null}
+      <Button
+        aria-describedby={describedBy}
+        className="min-h-8 px-3 py-1 text-xs"
+        disabled={working}
+        onClick={async () => {
+          setSending(true);
+          setFailed(false);
+          let ok = false;
+          try {
+            ok = await onStop();
+          } catch {
+            ok = false;
+          }
+          setSending(false);
+          setFailed(!ok);
+          window.dispatchEvent(new Event(SCAN_FINISHED_EVENT));
+        }}
+        type="button"
+        variant="secondary"
+      >
+        {working ? busyLabel : label}
+      </Button>
+    </div>
+  );
+}
+
+async function stopScan(id: string): Promise<boolean> {
+  const res = await fetch("/api/job-discovery/scan/stop", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ id }),
+  });
+  // 404: the scan finished on its own in the meantime, which is what was wanted.
+  return res.ok || res.status === 404;
+}
+
+async function stopBackgroundCheck(): Promise<boolean> {
+  const res = await fetch("/api/job-discovery/catch-up", { method: "DELETE" });
+  return res.ok;
+}
+
 function LiveDot() {
   return (
     <span aria-hidden className="relative flex h-2 w-2 shrink-0">
@@ -159,7 +228,9 @@ function Stat({ value, label }: { value: string; label: string }) {
 function elapsedLabel(startedAt: string): string {
   const seconds = Math.max(0, Math.round((Date.now() - new Date(startedAt).getTime()) / 1000));
   if (seconds < 60) return `${seconds} s`;
-  return `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  const minutes = Math.floor(seconds / 60);
+  if (minutes < 60) return `${minutes} min ${seconds % 60} s`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
 }
 
 const SOURCE_STATE: Record<ActiveScan["sources"][number]["status"], string> = {
@@ -171,7 +242,12 @@ const SOURCE_STATE: Record<ActiveScan["sources"][number]["status"], string> = {
 };
 
 function ScanBlock({ scan }: { scan: ActiveScan }) {
-  const title = scan.trigger === "scheduled" ? "Scheduled scan running" : "Your scan is running";
+  const title = scan.cancelling
+    ? "Stopping scan"
+    : scan.trigger === "scheduled"
+      ? "Scheduled scan running"
+      : "Your scan is running";
+  const hintId = `scan-stop-hint-${scan.id}`;
   const others = scan.sources.filter((s) => s.sourceId !== "career-sites" && s.status !== "skipped");
   return (
     <div className="space-y-2 rounded-control border border-border bg-surface px-3 py-2.5">
@@ -203,6 +279,18 @@ function ScanBlock({ scan }: { scan: ActiveScan }) {
           <Stat key={source.sourceId} label={source.sourceLabel} value={SOURCE_STATE[source.status]} />
         ))}
       </div>
+      <p className="text-xs text-muted" id={hintId}>
+        {scan.cancelling
+          ? "Saving the jobs found so far. Dice, Himalayas, and Adzuna finish the search they are on."
+          : "Stopping keeps the jobs found so far. Pages not checked yet wait for the next scan."}
+      </p>
+      <StopButton
+        busy={scan.cancelling}
+        busyLabel="Stopping…"
+        describedBy={hintId}
+        label="Stop scan"
+        onStop={() => stopScan(scan.id)}
+      />
     </div>
   );
 }
@@ -221,10 +309,16 @@ function CatchUpBlock({ status }: { status: CatchUpStatus }) {
       <div className="flex items-center justify-between gap-3">
         <p className="flex items-center gap-2 text-xs font-semibold text-ink">
           <LiveDot />
-          {status.state === "paused" ? "Background check paused" : "Background check running"}
+          {status.waitingForScan
+            ? "Background check waiting"
+            : status.state === "paused"
+              ? "Background check paused"
+              : "Background check running"}
         </p>
         <p className="text-xs tabular-nums text-muted">
-          {status.state === "paused"
+          {status.waitingForScan
+            ? "starts when the scan finishes"
+            : status.state === "paused"
             ? `${hosts} asked us to wait`
             : status.etaMinutes
               ? `about ${status.etaMinutes} min left`
@@ -242,6 +336,16 @@ function CatchUpBlock({ status }: { status: CatchUpStatus }) {
         <Stat label="still to check" value={fmt(status.remaining)} />
         <Stat label={`new ${status.newJobsCount === 1 ? "job" : "jobs"} so far`} value={fmt(status.newJobsCount)} />
       </div>
+      <p className="text-xs text-muted" id="catch-up-stop-hint">
+        Stopping keeps the jobs found so far. The next scan checks the boards that are left.
+      </p>
+      <StopButton
+        busy={false}
+        busyLabel="Stopping…"
+        describedBy="catch-up-stop-hint"
+        label="Stop background check"
+        onStop={stopBackgroundCheck}
+      />
     </div>
   );
 }
@@ -251,7 +355,7 @@ function activitySummary(activity: BackgroundActivity): string {
   const parts: string[] = [];
   for (const scan of activity.scans) {
     parts.push(
-      `${scan.trigger === "scheduled" ? "Scheduled scan" : "Your scan"} running, ${
+      `${scan.trigger === "scheduled" ? "Scheduled scan" : "Your scan"} ${scan.cancelling ? "stopping" : "running"}, ${
         scan.careerTotal > 0 ? `${Math.round((scan.careerChecked / scan.careerTotal) * 10) * 10} percent of company pages checked` : "starting"
       }.`,
     );
@@ -260,7 +364,9 @@ function activitySummary(activity: BackgroundActivity): string {
   // change would talk over whatever the reader is doing.
   const c = activity.catchUp;
   if (c.state === "running" || c.state === "paused") {
-    parts.push(`Background check ${c.state === "paused" ? "paused" : "running"} for ${joinHosts(c.hosts)} boards.`);
+    parts.push(
+      `Background check ${c.waitingForScan ? "waiting for the scan to finish" : c.state === "paused" ? "paused" : "running"} for ${joinHosts(c.hosts)} boards.`,
+    );
   } else if (c.state === "finished") {
     parts.push(`${catchUpStatusText(c)}.`);
   }

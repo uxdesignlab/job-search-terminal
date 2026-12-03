@@ -58,6 +58,9 @@ export function catchUpStatusText(status: CatchUpStatus): string | null {
     case "idle":
       return null;
     case "running":
+      if (status.waitingForScan) {
+        return `${plural(status.remaining, `${hosts} board`, `${hosts} boards`)} will be checked in the background once the current scan finishes${found}`;
+      }
       return `Checking ${plural(status.remaining, `more ${hosts} board`, `more ${hosts} boards`)} in the background${
         status.etaMinutes ? ` · about ${plural(status.etaMinutes, "minute", "minutes")} left` : ""
       }${found}`;
@@ -68,6 +71,12 @@ export function catchUpStatusText(status: CatchUpStatus): string | null {
       return `${hosts} asked us to wait · ${plural(status.remaining, "board", "boards")} left, resuming in about ${plural(waitMin, "minute", "minutes")}${found}`;
     }
     case "finished":
+      if (status.stopped) {
+        const added = status.newJobsCount > 0 ? `${plural(status.newJobsCount, "new job", "new jobs")} added` : "nothing new";
+        return status.leftForNextScan > 0
+          ? `Background check stopped · ${added} · the next scan checks the other ${plural(status.leftForNextScan, "board", "boards")}`
+          : `Background check stopped · ${added}`;
+      }
       return status.newJobsCount > 0
         ? `Background check done · ${plural(status.newJobsCount, "new job", "new jobs")} added`
         : "Background check done · nothing new";

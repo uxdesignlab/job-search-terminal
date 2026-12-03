@@ -563,6 +563,7 @@ Added in migration `0071_board_catch_up`.
 | `total_count` / `checked_count` | Boards handed to the check / boards checked so far |
 | `new_jobs_count` | Jobs the check inserted |
 | `found_job_ids_json` | JSON array of those job ids — the Jobs list marks them **Found after scan** |
+| `stopped_at` | ISO timestamp the user pressed **Stop background check**; null otherwise. Added in migration `0072_board_catch_up_stopped`. Reset to null when a later scan starts a new check |
 | `host_pacing_json` | Pacing per host, JSON keyed by `greenhouse` / `ashby` / `lever`: `{ pausedUntil, backoffMs, batchSize }`. `pausedUntil` — that host gets no request before it; `backoffMs` — its next pause after a refusal (60 s, doubling to 15 min, reset by a clean tick); `batchSize` — its boards per 2 s tick (1–3), growing while its requests succeed. Per host so one host refusing never holds back another |
 | `updated_at` | Last change |
 
@@ -571,8 +572,15 @@ A second scan that defers boards while a check is running adds to `total_count` 
 the row. A board whose source was disabled or deleted while queued is removed by the
 next tick without being fetched, and `total_count` drops by one. Read through `getCatchUpStatus()`, which
 returns `CatchUpStatus` (`state`: `idle` / `running` / `paused` / `finished`, plus counts,
-`foundJobIds`, `pausedUntil`, `etaMinutes`); a check finished more than 24 h ago reads as
-`idle`. Exposed at `GET /api/job-discovery/catch-up`.
+`foundJobIds`, `pausedUntil`, `etaMinutes`, `waitingForScan` — true while a scan holds the
+check, with `etaMinutes` null — and, after a stop, `stopped` and `leftForNextScan`); a check
+finished more than 24 h ago reads as `idle`. Exposed at `GET /api/job-discovery/catch-up`.
+
+`stopCatchUp()` (`DELETE /api/job-discovery/catch-up`, 0.25.0) deletes every queued board
+and sets `finished_at` and `stopped_at` in one transaction. Jobs already added and their
+**Found after scan** markers stay. Because the queue is empty, the next scan no longer
+skips those boards and checks them like any other; if a host refuses again, they come back
+into a new check.
 
 **Related types (0.23.0).** `ScanResult` (careerops scanner) gains `rateLimited:
 RateLimitedHost[]` (`{ host, deferred, total }`) and `alreadyQueued: number`.

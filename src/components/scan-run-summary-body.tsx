@@ -268,6 +268,7 @@ export function ScanRunSummaryBody({
               ? "Failed"
               : "Completed with issues"}
         </Badge>
+        {summary.stoppedEarly ? <Badge tone="neutral">Stopped early</Badge> : null}
         <Badge tone="neutral">{summary.newJobsCount} new in app</Badge>
         <Badge tone="neutral">{summary.totalJobsFound} found at source</Badge>
         {summary.companiesScanned > 0 && (
@@ -294,6 +295,13 @@ export function ScanRunSummaryBody({
           </Badge>
         )}
       </div>
+
+      {summary.stoppedEarly ? (
+        <p className="mb-4 shrink-0 rounded-control border border-border bg-surface px-3 py-2 text-sm text-muted">
+          You stopped this scan. Jobs it found before then are saved. Company pages it had not reached yet will be
+          checked by the next scan.
+        </p>
+      ) : null}
 
       {summary.rateLimited ? <RateLimitNotice summary={summary.rateLimited} /> : null}
 

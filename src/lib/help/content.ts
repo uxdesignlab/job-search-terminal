@@ -648,6 +648,10 @@ export const helpPages: HelpPage[] = [
             body: "Any scan running in the background shows up live in the This week box on the Dashboard — the scheduled scan that runs by itself, a scan you closed with Keep working while it scans, and the background check described below. Each one has a progress bar and numbers, such as how many company job pages are checked. While a scan runs, Last scan says in progress. When it ends, the box's from scans count and Last scan update by themselves.",
           },
           {
+            title: "Stop a scan",
+            body: "To stop a scan that is running, press Stop scan in the This week box on the Dashboard. The app stops opening company job pages and saves the jobs it found up to that point. Dice, Himalayas, and Adzuna finish the search they are on first, so the box says Stopping scan for up to a minute. The scan results say Stopped early. Company pages it did not reach are checked by the next scan. Stopping an automatic scan does not start it again: the next one runs at its usual time.",
+          },
+          {
             title: "Read the scan summary",
             body: "When it finishes, the Dashboard tells you how many companies it checked, how many new jobs it found, how many it filtered out for not matching your titles, how many it had already seen, and which sources it could not reach. A source that fails is worth noticing — a company that has moved its job page will keep failing until you fix or remove it.",
           },
@@ -673,10 +677,11 @@ export const helpPages: HelpPage[] = [
         bullets: [
           "When it happens, the app stops asking that service straight away and puts its full speed into the other services, so the rest of the scan finishes as fast as usual. While the scan runs, the This week box says something like Greenhouse asked us to slow down · 2,831 pages moved to the background check. The scan results show the same news, saying how many company pages are left.",
           "Those pages are not skipped. The app checks them slowly in the background while it is open, starting with companies you have already shown interest in, and speeds up as long as the service keeps answering. If the service says no again, the app waits a little longer each time before trying again.",
-          "The This week box on the Dashboard shows the check while it runs: a progress bar, how many company pages are checked, how many are left, and how many new jobs it has found so far. A line at the top of Jobs says the same in one sentence. Both say Background check done when it finishes, even when nothing new turned up.",
+          "The This week box on the Dashboard shows the check while it runs: a progress bar, how many company pages are checked, how many are left, and how many new jobs it has found so far. While a scan is running, the check waits for it to finish and says Background check waiting. A line at the top of Jobs says the same in one sentence. Both say Background check done when it finishes, even when nothing new turned up.",
           "New jobs do not appear in your list on their own, so the rows never jump while you are reading. Press Show N new jobs on the Jobs page when you are ready. Jobs found this way carry a Found after scan label for a day.",
           "You do not need to disable those companies. The Disable button is not offered for them, because their pages are fine.",
           "The background check only runs while the app is running. If you close the app, it picks up where it left off the next time you start it.",
+          "To end it early, press Stop background check in the This week box. Jobs it already found stay in your list. The companies it had not reached yet are checked by your next scan instead, as usual.",
           "If you switch a company off or remove it while it is waiting, the background check skips it. If two services are waiting and only one asks the app to slow down again, the other keeps going.",
           "Scanning again while the background check is still going leaves its companies alone, so the scan does not ask the same service again too soon.",
         ],
@@ -1579,6 +1584,17 @@ export const helpPages: HelpPage[] = [
           "Review your work arrangement and locations.",
           "Disable noisy sources.",
           "Evaluate a few examples before changing too many settings at once.",
+        ],
+      },
+      {
+        id: "scan-stuck",
+        title: "A scan seems stuck, or the background check never moves",
+        bullets: [
+          "A normal scan takes a few minutes. The time in the corner of the This week box shows how long the current one has been running.",
+          "If one company page never answers, the app now gives up on it after a few minutes and moves on. The page shows up in the scan results as timed out, and the next scan tries it again.",
+          "You can also end a scan or the background check yourself: press Stop scan or Stop background check in the This week box on the Dashboard. Jobs found so far are kept.",
+          "Background check waiting · starts when the scan finishes means the check is holding off on purpose, so the two do not ask the same job board for pages at the same time. It starts by itself once the scan is done. Until then it shows no time estimate, because nothing is being checked yet.",
+          "On versions before 0.25.0, a scan could get stuck for hours on its last few pages and hold the background check back the whole time. If you see that, stop the app with Ctrl + C in the terminal and start it again. Jobs that scan already saved stay saved, the background check picks up where it left off, and the next automatic scan runs as usual.",
         ],
       },
       {

@@ -11,6 +11,7 @@ import { enqueueDeferredBoards, getBoardPriorities, getQueuedBoardNames } from "
 import {
   beginScanActivity,
   endScanActivity,
+  getScanActivitySignal,
   recordCareerBoardProgress,
   recordScanSourceProgress,
 } from "./scan-activity";
@@ -116,6 +117,7 @@ async function runJobDiscoveryScanTracked(
         runCareerOpsScanner({
           trigger: input.trigger,
           freshnessWindowHours,
+          signal: getScanActivitySignal(activityId),
           priorities: getBoardPriorities(),
           skipNames: getQueuedBoardNames(),
           onDeferred: (boards, runId) => enqueueDeferredBoards(boards, runId),
@@ -141,6 +143,7 @@ async function runJobDiscoveryScanTracked(
         }),
       (result) => {
         const checked = `Checked ${result.companiesScanned} company ${result.companiesScanned === 1 ? "source" : "sources"}`;
+        if (result.stoppedEarly) return `${checked} — stopped early, the rest wait for the next scan`;
         const later = (result.rateLimited ?? []).reduce((sum, h) => sum + h.deferred, 0) + (result.alreadyQueued ?? 0);
         return later > 0 ? `${checked} — ${later} will be checked in the background` : checked;
       },
