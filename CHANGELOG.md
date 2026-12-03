@@ -19,8 +19,9 @@ the numbers mean and when they change.
 
 **Added**
 
-- A **Stop scan** button on every scan shown in the Dashboard's **This week**
-  box. That includes the automatic scan and a scan you sent to the background.
+- A **Stop scan** button in the scan window, next to **Keep working while it
+  scans**, and on every scan shown in the Dashboard's **This week** box. That
+  includes the automatic scan and a scan you sent to the background.
   The scan stops opening company pages, saves the jobs it found up to that point,
   and ends. Its results say **Stopped early**. Pages it did not reach are checked
   by the next scan. Dice, Himalayas and Adzuna finish the search they are on, so

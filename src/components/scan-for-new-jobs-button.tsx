@@ -70,6 +70,9 @@ export function ScanForNewJobsButton() {
   const [backgrounded, setBackgrounded] = useState(false);
   const backgroundedRef = useRef(false);
   const [finishedInBackground, setFinishedInBackground] = useState(false);
+  /** Activity id from the stream's first event; what Stop scan sends back. */
+  const [scanId, setScanId] = useState<string | null>(null);
+  const [stopState, setStopState] = useState<"idle" | "stopping" | "failed">("idle");
 
   const close = useCallback(() => {
     setOpen(false);
@@ -103,6 +106,8 @@ export function ScanForNewJobsButton() {
     setSummary(null);
     setError(null);
     setSourceProgress({});
+    setScanId(null);
+    setStopState("idle");
     try {
       const response = await fetch("/api/job-discovery/scan", { method: "POST" });
       window.dispatchEvent(new Event(SCAN_STARTED_EVENT));
@@ -117,6 +122,10 @@ export function ScanForNewJobsButton() {
       const processLine = (line: string) => {
         if (!line.trim()) return;
         const event = JSON.parse(line) as JobDiscoveryScanStreamEvent;
+        if (event.type === "started") {
+          setScanId(event.scanId);
+          return;
+        }
         if (event.type === "progress") {
           setSourceProgress((current) => ({ ...current, [event.progress.sourceId]: event.progress }));
           return;
@@ -148,13 +157,33 @@ export function ScanForNewJobsButton() {
     }
   }, [router]);
 
+  // The window stays open on "Stopping…" until the scan really ends and sends its
+  // results (marked Stopped early), so it never claims to be done before it is.
+  const stopScan = useCallback(async () => {
+    if (!scanId) return;
+    setStopState("stopping");
+    try {
+      const res = await fetch("/api/job-discovery/scan/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: scanId }),
+      });
+      // 404: the scan finished on its own meanwhile; its results are on the way.
+      if (!res.ok && res.status !== 404) setStopState("failed");
+    } catch {
+      setStopState("failed");
+    }
+  }, [scanId]);
+
   const progressItems = SOURCE_ORDER.flatMap((sourceId) => {
     const update = sourceProgress[sourceId];
     return update ? [update] : [];
   });
   const activeSources = progressItems.filter((item) => item.status === "running");
   const pendingSources = progressItems.filter((item) => item.status === "pending");
-  const currentActivity = activeSources.length > 0
+  const currentActivity = stopState === "stopping"
+    ? "Stopping the scan and saving what it found…"
+    : activeSources.length > 0
     ? `Scanning ${formatSourceList(activeSources.map((item) => item.sourceLabel))}…`
     : pendingSources.length > 0
       ? "Preparing the next career sources…"
@@ -243,9 +272,30 @@ export function ScanForNewJobsButton() {
                     Fetching job boards, applying your title and profile filters, and saving new listings. This can
                     take a minute if you track many companies.
                   </p>
-                  <Button className="mt-4" onClick={keepWorking} type="button" variant="secondary">
-                    Keep working while it scans
-                  </Button>
+                  <div className="mt-4 flex flex-wrap items-center justify-center gap-2">
+                    <Button onClick={keepWorking} type="button" variant="secondary">
+                      Keep working while it scans
+                    </Button>
+                    <Button
+                      aria-describedby="scan-stop-note"
+                      disabled={!scanId || stopState === "stopping"}
+                      onClick={() => void stopScan()}
+                      type="button"
+                      variant="secondary"
+                    >
+                      {stopState === "stopping" ? "Stopping…" : "Stop scan"}
+                    </Button>
+                  </div>
+                  <p className="mx-auto mt-2 max-w-sm text-xs text-muted" id="scan-stop-note">
+                    {stopState === "stopping"
+                      ? "Dice, Himalayas, and Adzuna finish the search they are on, then you see the results."
+                      : "Stopping keeps the jobs found so far. Pages not checked yet wait for the next scan."}
+                  </p>
+                  {stopState === "failed" ? (
+                    <p className="mt-2 text-xs text-danger" role="alert">
+                      Could not stop the scan. Try again.
+                    </p>
+                  ) : null}
                 </div>
 
                 {progressItems.length > 0 && (

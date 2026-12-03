@@ -220,7 +220,7 @@ range selection. Troubleshooting covers unverifiable postings, interrupted check
 protected candidates, failed archives, and historical activity limitations.
 
 0.25.0 added a **Stop a scan** step to the
-job-search guide, a **Stop background check** bullet to `slow-down`, and a bullet
+job-search guide (the scan window's **Stop scan**, and the This week box's for a scan running without the window), a **Stop background check** bullet to `slow-down`, and a bullet
 in `scan-stuck` pointing at both buttons. It also added a `scan-stuck` troubleshooting entry: the per-page time limit, what
 **Background check waiting · starts when the scan finishes** means, and the
 restart advice for a scan stuck on an older version. The `slow-down` section's

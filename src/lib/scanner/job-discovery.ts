@@ -26,10 +26,17 @@ export async function runJobDiscoveryScan(input: {
   trigger: ScanTrigger;
   freshnessWindowHours?: FreshnessWindowHours;
   onProgress?: (update: JobDiscoveryProgressUpdate) => void;
+  /** Told the activity id at once, so a caller can offer Stop scan (`cancelScanActivity`). */
+  onStart?: (activityId: string) => void;
 }): Promise<ScanJobResultSummary> {
   // Registered for the Dashboard's live activity panel, which shows scans nobody is
   // watching (scheduled, or sent to the background). Always cleared, even on failure.
   const activityId = beginScanActivity(input.trigger);
+  try {
+    input.onStart?.(activityId);
+  } catch {
+    // Like progress, telling the caller must never interrupt the scan.
+  }
   try {
     return await runJobDiscoveryScanTracked(input, activityId);
   } finally {

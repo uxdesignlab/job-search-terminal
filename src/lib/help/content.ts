@@ -649,7 +649,7 @@ export const helpPages: HelpPage[] = [
           },
           {
             title: "Stop a scan",
-            body: "To stop a scan that is running, press Stop scan in the This week box on the Dashboard. The app stops opening company job pages and saves the jobs it found up to that point. Dice, Himalayas, and Adzuna finish the search they are on first, so the box says Stopping scan for up to a minute. The scan results say Stopped early. Company pages it did not reach are checked by the next scan. Stopping an automatic scan does not start it again: the next one runs at its usual time.",
+            body: "To stop a scan that is running, press Stop scan in the scan window, next to Keep working while it scans. If you closed the window, or the scan started by itself, press Stop scan in the This week box on the Dashboard instead. The app stops opening company job pages and saves the jobs it found up to that point. Dice, Himalayas, and Adzuna finish the search they are on first, so it says Stopping for up to a minute before the results appear. The scan results say Stopped early. Company pages it did not reach are checked by the next scan. Stopping an automatic scan does not start it again: the next one runs at its usual time.",
           },
           {
             title: "Read the scan summary",
@@ -1592,7 +1592,7 @@ export const helpPages: HelpPage[] = [
         bullets: [
           "A normal scan takes a few minutes. The time in the corner of the This week box shows how long the current one has been running.",
           "If one company page never answers, the app now gives up on it after a few minutes and moves on. The page shows up in the scan results as timed out, and the next scan tries it again.",
-          "You can also end a scan or the background check yourself: press Stop scan or Stop background check in the This week box on the Dashboard. Jobs found so far are kept.",
+          "You can also end a scan or the background check yourself. Press Stop scan in the scan window, or Stop scan or Stop background check in the This week box on the Dashboard. Jobs found so far are kept.",
           "Background check waiting · starts when the scan finishes means the check is holding off on purpose, so the two do not ask the same job board for pages at the same time. It starts by itself once the scan is done. Until then it shows no time estimate, because nothing is being checked yet.",
           "On versions before 0.25.0, a scan could get stuck for hours on its last few pages and hold the background check back the whole time. If you see that, stop the app with Ctrl + C in the terminal and start it again. Jobs that scan already saved stay saved, the background check picks up where it left off, and the next automatic scan runs as usual.",
         ],

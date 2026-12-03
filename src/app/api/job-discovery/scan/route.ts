@@ -26,6 +26,7 @@ export async function POST() {
           const summary = await runJobDiscoveryScan({
             trigger: "manual",
             freshnessWindowHours: schedule.freshnessWindowHours,
+            onStart: (scanId) => send({ type: "started", scanId }),
             onProgress: (progress) => send({ type: "progress", progress }),
           });
           revalidatePath("/dashboard");
