@@ -15,6 +15,40 @@ the numbers mean and when they change.
 
 ---
 
+## 0.25.0 — 2026-12-03 — Scans you can stop, and that cannot get stuck
+
+**Added**
+
+- A **Stop scan** button in the scan window, next to **Keep working while it
+  scans**, and on every scan shown in the Dashboard's **This week** box. That
+  includes the automatic scan and a scan you sent to the background.
+  The scan stops opening company pages, saves the jobs it found up to that point,
+  and ends. Its results say **Stopped early**. Pages it did not reach are checked
+  by the next scan. Dice, Himalayas and Adzuna finish the search they are on, so
+  stopping can take up to a minute.
+- A **Stop background check** button. The jobs it found stay, and the companies
+  it had not reached go back to your next scan. Afterwards the box says how many
+  were left for it.
+
+**Fixed**
+
+- A scan could stall on its last few company pages and stay "running" for hours.
+  One scheduled scan sat at 7,804 of 7,816 pages for 14 hours. The jobs it had
+  found were never saved, and the background check for 2,839 Greenhouse pages
+  never started. Now the app gives up on a page that has not answered after
+  2½ minutes, lists it as timed out, and finishes the scan. The background check
+  has the same limit, so one silent page cannot stop it either.
+- While a scan is running, the Dashboard now says **Background check waiting ·
+  starts when the scan finishes**. Before, it said the check was running, gave a
+  time left and showed no progress.
+- A scan that runs longer than an hour shows its time as hours and minutes
+  ("2 h 14 min"), not "134 min 5 s".
+
+If a scan is stuck right now, restart the app once after updating. Jobs that
+earlier scans saved stay saved, and the background check resumes where it
+stopped. This release adds one database column, which is added the next time
+the app starts.
+
 ## 0.24.1 — 2026-11-24 — A long company list opens quickly
 
 **Changed**

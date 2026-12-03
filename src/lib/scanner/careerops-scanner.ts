@@ -34,6 +34,14 @@ export const HOST_CONCURRENCY_CAP: Record<AtsType, number> = { greenhouse: 10, a
 const ATS_JOB_LIST_FETCH_MS = 60_000;
 /** After a timeout/abort, retry once (transient saturation or slow CDN). */
 const ATS_JOB_LIST_FETCH_RETRIES = 1;
+/**
+ * Hard limit on one board, independent of the request's own abort. The abort above
+ * is a request to stop; if the request never honours it, the promise never settles.
+ * One scan sat 14 hours on 12 such boards with no connection open, holding the
+ * background check shut the whole time (0.25.0). Longer than both fetch attempts
+ * plus the retry gap, so a slow but live board still gets its retry.
+ */
+export const BOARD_DEADLINE_MS = 150_000;
 
 export type PortalCompany = {
   name: string;
@@ -131,6 +139,13 @@ type ScanOptions = {
   onDeferred?: (boards: DeferredBoard[], runId: string) => void;
   /** Called after each board is checked (any outcome) with the running count and the total. */
   onBoardProgress?: (checked: number, total: number, movedToBackground: Partial<Record<AtsType, number>>) => void;
+  /** Injected in tests; defaults to `BOARD_DEADLINE_MS`. */
+  boardDeadlineMs?: number;
+  /**
+   * Aborted when someone presses Stop scan. No new board is started, boards in
+   * flight are abandoned, and what was found so far is still saved.
+   */
+  signal?: AbortSignal;
 };
 
 export type JobDedupKeys = ReturnType<typeof getJobDedupKeys>;
@@ -155,6 +170,8 @@ export type ScanResult = ScanRunRecord & {
   rateLimited: RateLimitedHost[];
   /** Boards skipped because an earlier scan's background check still holds them. */
   alreadyQueued: number;
+  /** True when someone pressed Stop scan; `companiesScanned` then counts only boards actually checked. */
+  stoppedEarly: boolean;
 };
 
 /**
@@ -281,6 +298,46 @@ export class HttpStatusError extends Error {
   constructor(readonly status: number) {
     super(`HTTP ${status}`);
     this.name = "HttpStatusError";
+  }
+}
+
+/**
+ * Settles within `ms` no matter what `work` does: resolves or rejects with it, or
+ * rejects with a timeout error when it has not settled by then. A late result from
+ * `work` is ignored, so an abandoned board can never touch a scan that has moved on.
+ */
+export function withBoardDeadline<T>(work: Promise<T>, ms = BOARD_DEADLINE_MS, signal?: AbortSignal): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let onAbort: (() => void) | undefined;
+  const deadline = new Promise<never>((_, reject) => {
+    if (signal) {
+      onAbort = () => reject(new ScanStoppedError());
+      if (signal.aborted) onAbort();
+      else signal.addEventListener("abort", onAbort, { once: true });
+    }
+    timer = setTimeout(
+      () =>
+        reject(
+          new Error(
+            `Fetch timed out after ${Math.round(ms / 1000)}s and was abandoned — the careers API never finished answering`,
+          ),
+        ),
+      ms,
+    );
+  });
+  // An orphaned rejection after the deadline must not surface as unhandled.
+  work.catch(() => {});
+  return Promise.race([work, deadline]).finally(() => {
+    clearTimeout(timer);
+    if (onAbort) signal?.removeEventListener("abort", onAbort);
+  });
+}
+
+/** A board abandoned because someone pressed Stop scan. Not a problem with the board. */
+export class ScanStoppedError extends Error {
+  constructor() {
+    super("Scan stopped");
+    this.name = "ScanStoppedError";
   }
 }
 
@@ -428,11 +485,13 @@ export async function runCareerOpsScanner(options: ScanOptions = {}): Promise<Sc
     };
     const pool = await runHostPool(byHost, SCAN_POOL_SIZE, HOST_CONCURRENCY_CAP, async (company) => {
       try {
-        const json = await fetcher(company._api.url);
+        const json = await withBoardDeadline(fetcher(company._api.url), options.boardDeadlineMs, options.signal);
         collectBoardJobs(ctx, company.name, company._api.type, json);
         boardDone();
         return "ok";
       } catch (error) {
+        // Stopped by the user: the board is fine and simply was not checked.
+        if (error instanceof ScanStoppedError) return "error";
         if (isRateLimitError(error)) return "rate_limited";
         let message = error instanceof Error ? error.message : "Unknown scanner error";
         if (message === "This operation was aborted" || message === "The operation was aborted." || message.toLowerCase().includes("abort")) {
@@ -442,7 +501,7 @@ export async function runCareerOpsScanner(options: ScanOptions = {}): Promise<Sc
         boardDone();
         return "error";
       }
-    }, onDefer);
+    }, onDefer, () => options.signal?.aborted ?? false);
 
     for (const [host, hostDeferred] of pool.deferred) {
       if (hostDeferred.length === 0) continue;
@@ -469,6 +528,7 @@ export async function runCareerOpsScanner(options: ScanOptions = {}): Promise<Sc
   }
 
   const { newJobs, counts } = ctx;
+  const stoppedEarly = options.signal?.aborted ?? false;
   const insertedCount = persist ? insertScannedJobs(newJobs) : newJobs.length;
   const completedAt = new Date().toISOString();
   const run: ScanRunRecord = {
@@ -478,7 +538,9 @@ export async function runCareerOpsScanner(options: ScanOptions = {}): Promise<Sc
     completedAt,
     // Boards handed to the background check (now or by an earlier scan) were not
     // checked by this run, so they are not counted as scanned.
-    companiesScanned: scanTargets.length - (options.onDeferred ? deferred.length : 0),
+    companiesScanned: stoppedEarly
+      ? boardsChecked
+      : scanTargets.length - (options.onDeferred ? deferred.length : 0),
     skippedCompanies,
     totalJobsFound: counts.totalJobsFound,
     filteredCount: counts.filteredCount,
@@ -503,6 +565,7 @@ export async function runCareerOpsScanner(options: ScanOptions = {}): Promise<Sc
     jobs: newJobs,
     rateLimited,
     alreadyQueued,
+    stoppedEarly,
   };
 }
 
@@ -723,6 +786,8 @@ export function runHostPool<H extends string, T>(
   task: (item: T, host: H) => Promise<LaneOutcome>,
   /** Told how many boards each closure (or later refusal) moves out of this run. */
   onDefer?: (host: H, count: number) => void,
+  /** True once the run should start nothing new (Stop scan). Boards not started are dropped, not deferred. */
+  isStopped: () => boolean = () => false,
 ): Promise<{ deferred: Map<H, T[]> }> {
   type HostState = { items: T[]; next: number; inFlight: number; closed: boolean; deferred: T[] };
   const hosts = new Map<H, HostState>();
@@ -732,6 +797,7 @@ export function runHostPool<H extends string, T>(
     let active = 0;
 
     const pick = (): H | null => {
+      if (isStopped()) return null;
       let best: H | null = null;
       let bestLeft = 0;
       for (const [host, st] of hosts) {

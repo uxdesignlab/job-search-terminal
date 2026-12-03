@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   HttpStatusError,
+  withBoardDeadline,
   runCareerOpsScanner,
   runHostPool,
   type DeferredBoard,
@@ -237,5 +238,53 @@ describe("classifyScanErrorMessage", () => {
   it("treats HTTP 429 as rate limited, never as a dead board", () => {
     expect(classifyScanErrorMessage("HTTP 429")).toBe("rate_limited");
     expect(classifyScanErrorMessage("HTTP 404")).toBe("dead_or_unreachable");
+  });
+});
+
+describe("a board whose request never settles", () => {
+  const never = () => new Promise<unknown>(() => {});
+
+  it("withBoardDeadline rejects as a timeout and ignores a late result", async () => {
+    await expect(withBoardDeadline(never(), 10)).rejects.toThrow(/timed out after/);
+    expect(classifyScanErrorMessage("Fetch timed out after 150s and was abandoned")).toBe("timeout_or_slow");
+    await expect(withBoardDeadline(Promise.resolve(7), 10)).resolves.toBe(7);
+  });
+
+  it("does not hold the scan open: the scan ends and reports the board as timed out", async () => {
+    const progress: Array<[number, number]> = [];
+    const result = await scan({
+      boardDeadlineMs: 20,
+      fetcher: async (url) => (boardName(url) === "ash-b" ? never() : payloadFor(url)),
+      onBoardProgress: (checked, total) => progress.push([checked, total]),
+    });
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0].company).toBe("ash-b");
+    expect(result.errors[0].category).toBe("timeout_or_slow");
+    expect(progress.at(-1)).toEqual([8, 8]);
+  });
+});
+
+describe("Stop scan", () => {
+  it("starts nothing new, abandons boards in flight, and still returns what it found", async () => {
+    const controller = new AbortController();
+    const fetched: string[] = [];
+    const result = await scan({
+      signal: controller.signal,
+      fetcher: async (url) => {
+        const name = boardName(url);
+        fetched.push(name);
+        if (fetched.length === 3) {
+          controller.abort();
+          return new Promise<unknown>(() => {});
+        }
+        return payloadFor(url);
+      },
+    });
+    expect(result.stoppedEarly).toBe(true);
+    // Boards fetched before the stop count; the abandoned one is not an error.
+    expect(result.errors).toEqual([]);
+    expect(result.companiesScanned).toBeLessThan(8);
+    expect(result.companiesScanned).toBe(result.totalJobsFound);
+    expect(fetched.length).toBeLessThan(8);
   });
 });

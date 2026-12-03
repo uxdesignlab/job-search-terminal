@@ -241,4 +241,87 @@ describe("board catch-up", () => {
     };
     expect(JSON.parse(row.host_pacing_json).greenhouse).toMatchObject({ pausedUntil: null, batchSize: 3 });
   });
+
+  it("moves past a board whose request never settles, so the next tick still runs", async () => {
+    const { catchUp, context } = await load();
+    const t0 = new Date("2026-08-17T12:00:00Z");
+    catchUp.enqueueDeferredBoards([board("stuck", 2), board("fine")], "scan-1", t0);
+    const t1 = new Date(t0.getTime() + catchUp.INITIAL_BACKOFF_MS + 1);
+    const fetcher = (url: string) =>
+      nameOf(url) === "stuck" ? new Promise<unknown>(() => {}) : Promise.resolve(payload(nameOf(url)));
+    const deps = { fetcher, context, isSourceEnabled: () => true, now: () => t1, boardDeadlineMs: 20 };
+    expect(await catchUp.runCatchUpTick(deps)).toBe("checked");
+    expect(await catchUp.runCatchUpTick(deps)).toBe("checked");
+    expect(await catchUp.runCatchUpTick(deps)).toBe("finished");
+    const done = catchUp.getCatchUpStatus(t1);
+    expect(done.checked).toBe(2);
+    expect(done.newJobsCount).toBe(1);
+  });
+
+  it("says it is waiting, with no estimate, while a scan holds it", async () => {
+    const { catchUp } = await load();
+    const t0 = new Date("2026-08-17T12:00:00Z");
+    catchUp.enqueueDeferredBoards([board("a")], "scan-1", t0);
+    const counter = globalThis as typeof globalThis & { __jstActiveCareerScans?: number };
+    counter.__jstActiveCareerScans = 1;
+    try {
+      const status = catchUp.getCatchUpStatus(new Date(t0.getTime() + catchUp.INITIAL_BACKOFF_MS + 1));
+      expect(status.waitingForScan).toBe(true);
+      expect(status.state).toBe("running");
+      expect(status.etaMinutes).toBeNull();
+    } finally {
+      counter.__jstActiveCareerScans = 0;
+    }
+    expect(catchUp.getCatchUpStatus(t0).waitingForScan).toBe(false);
+  });
+
+  it("Stop ends the check, keeps what it found, and frees its boards for the next scan", async () => {
+    const { catchUp, context } = await load();
+    const t0 = new Date("2026-08-17T12:00:00Z");
+    catchUp.enqueueDeferredBoards([board("a", 2), board("b"), board("c")], "scan-1", t0);
+    const t1 = new Date(t0.getTime() + catchUp.INITIAL_BACKOFF_MS + 1);
+    const fetcher = async (url: string) => payload(nameOf(url));
+    await catchUp.runCatchUpTick({ fetcher, context, isSourceEnabled: () => true, now: () => t1 });
+
+    expect(catchUp.stopCatchUp(t1)).toBe(true);
+    const status = catchUp.getCatchUpStatus(t1);
+    expect(status.state).toBe("finished");
+    expect(status.stopped).toBe(true);
+    expect(status.newJobsCount).toBe(1);
+    expect(status.leftForNextScan).toBe(2);
+    expect(catchUp.getQueuedBoardNames().size).toBe(0);
+    expect(await catchUp.runCatchUpTick({ fetcher, context, isSourceEnabled: () => true, now: () => t1 })).toBe("idle");
+    expect(catchUp.stopCatchUp(t1)).toBe(false);
+
+    // A later scan's refusals start a fresh check that is not marked stopped.
+    catchUp.enqueueDeferredBoards([board("d")], "scan-2", t1);
+    expect(catchUp.getCatchUpStatus(t1).stopped).toBe(false);
+  });
+
+  it("a tick still fetching when its check is stopped and replaced leaves the new check alone", async () => {
+    const { catchUp, context } = await load();
+    const t0 = new Date("2026-08-17T12:00:00Z");
+    catchUp.enqueueDeferredBoards([board("old")], "scan-1", t0);
+    const t1 = new Date(t0.getTime() + catchUp.INITIAL_BACKOFF_MS + 1);
+
+    let release: (value: unknown) => void = () => {};
+    const fetcher = () => new Promise<unknown>((resolve) => (release = resolve));
+    const tick = catchUp.runCatchUpTick({ fetcher, context, isSourceEnabled: () => true, now: () => t1 });
+    await new Promise((r) => setTimeout(r, 5));
+
+    // Stop, then a new scan's refusals start a new check, re-queueing the same name.
+    catchUp.stopCatchUp(t1);
+    catchUp.enqueueDeferredBoards([board("old"), board("new")], "scan-2", t1);
+
+    release(payload("old"));
+    await tick;
+
+    const status = catchUp.getCatchUpStatus(t1);
+    expect(status.stopped).toBe(false);
+    expect(status.total).toBe(2);
+    expect(status.checked).toBe(0);
+    expect(status.newJobsCount).toBe(0);
+    expect([...catchUp.getQueuedBoardNames()].sort()).toEqual(["new", "old"]);
+  });
 });
+

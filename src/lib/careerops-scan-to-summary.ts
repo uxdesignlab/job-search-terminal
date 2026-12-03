@@ -25,6 +25,7 @@ export function careerOpsRunToJobSummary(result: ScanResult, companyName: string
     jobsTotal: jobs.length > max ? jobs.length : undefined,
     repostCount: result.repostCount,
     rateLimited: rateLimitSummary(result),
+    ...(result.stoppedEarly ? { stoppedEarly: true } : {}),
   };
 }
 

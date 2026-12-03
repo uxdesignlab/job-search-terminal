@@ -12,6 +12,8 @@ export type JobDiscoveryProgressUpdate = {
 };
 
 export type JobDiscoveryScanStreamEvent =
+  /** First event: the scan's activity id, which the scan window's Stop scan button sends back. */
+  | { type: "started"; scanId: string }
   | { type: "progress"; progress: JobDiscoveryProgressUpdate }
   | { type: "result"; summary: ScanJobResultSummary }
   | { type: "error"; message: string };

@@ -94,6 +94,8 @@ export type HimalayasScanOptions = {
   scanIntervalHours?: number;
   /** Replaces the employer-posting lookup; `null` turns it off. Tests use both. */
   findEmployerPostings?: typeof findEmployerPostingsForScan | null;
+  /** Stop scan: no further search is started once aborted; what was found is still imported. */
+  signal?: AbortSignal;
 };
 
 export type HimalayasScanResult = {
@@ -252,7 +254,8 @@ async function attachEmployerPostings(
 ): Promise<NormalizedHimalayasJob[]> {
   const lookup = opts.findEmployerPostings === undefined ? findEmployerPostingsForScan : opts.findEmployerPostings;
   const needLookup = jobs.filter((j) => !j.originalPostingUrl);
-  if (!lookup || needLookup.length === 0) return jobs;
+  // After Stop scan the jobs keep their Himalayas links; each can be resolved later from its job page.
+  if (!lookup || needLookup.length === 0 || opts.signal?.aborted) return jobs;
 
   let matches: Map<string, EmployerPostingMatch>;
   try {
@@ -352,6 +355,8 @@ export async function runHimalayasScan(
   const unsearched: string[] = [];
 
   for (const term of terms) {
+    // Stop scan: not a failure, so no "unsearched" note — the scan results already say it stopped early.
+    if (opts.signal?.aborted) break;
     if (stopReason) {
       unsearched.push(term);
       continue;
@@ -362,6 +367,7 @@ export async function runHimalayasScan(
     let oldestSeenMs: number | null = null;
 
     for (let page = 1; page <= MAX_PAGES_PER_QUERY && !reachedHorizon; page += 1) {
+      if (opts.signal?.aborted) break;
       if (requests >= MAX_REQUESTS) {
         stopReason = "budget";
         break;

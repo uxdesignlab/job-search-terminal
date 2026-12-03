@@ -13,6 +13,9 @@ const base: CatchUpStatus = {
   startedAt: "2026-11-24T14:21:00Z",
   finishedAt: null,
   pausedUntil: null,
+  waitingForScan: false,
+  stopped: false,
+  leftForNextScan: 0,
   etaMinutes: 14,
 };
 
@@ -59,5 +62,23 @@ describe("catchUpStatusText", () => {
 
   it("joins several hosts in plain English", () => {
     expect(joinHosts(["Greenhouse", "Lever"])).toBe("Greenhouse and Lever");
+  });
+});
+
+describe("catchUpStatusText while a scan holds the check", () => {
+  it("says it is waiting for the scan, with no estimate", () => {
+    const text = catchUpStatusText({ ...base, waitingForScan: true, etaMinutes: null });
+    expect(text).toBe("1,240 Greenhouse boards will be checked in the background once the current scan finishes");
+    expect(text).not.toMatch(/left|minute/);
+  });
+});
+
+describe("catchUpStatusText after Stop", () => {
+  const stopped = { ...base, state: "finished" as const, stopped: true, remaining: 0, etaMinutes: null };
+  it("says it was stopped and that the next scan takes the rest", () => {
+    expect(catchUpStatusText({ ...stopped, newJobsCount: 3, leftForNextScan: 1240 })).toBe(
+      "Background check stopped · 3 new jobs added · the next scan checks the other 1,240 boards",
+    );
+    expect(catchUpStatusText({ ...stopped, leftForNextScan: 0 })).toBe("Background check stopped · nothing new");
   });
 });

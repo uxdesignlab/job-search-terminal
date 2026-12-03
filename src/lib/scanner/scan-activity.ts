@@ -22,13 +22,24 @@ export type ActiveScan = {
   careerTotal: number;
   /** Company pages handed to the background check so far, by host label ("Greenhouse"). */
   movedToBackground: Record<string, number>;
+  /** True once someone pressed Stop scan; the scan is wrapping up and saving what it found. */
+  cancelling: boolean;
 };
 
-const store = globalThis as typeof globalThis & { __jstActiveScans?: Map<string, ActiveScan> };
+const store = globalThis as typeof globalThis & {
+  __jstActiveScans?: Map<string, ActiveScan>;
+  __jstScanControllers?: Map<string, AbortController>;
+};
 
 function scans(): Map<string, ActiveScan> {
   store.__jstActiveScans ??= new Map();
   return store.__jstActiveScans;
+}
+
+/** Kept apart from `ActiveScan` so the record stays plain JSON for the activity route. */
+function controllers(): Map<string, AbortController> {
+  store.__jstScanControllers ??= new Map();
+  return store.__jstScanControllers;
 }
 
 let counter = 0;
@@ -43,8 +54,29 @@ export function beginScanActivity(trigger: ScanTrigger, now = new Date()): strin
     careerChecked: 0,
     careerTotal: 0,
     movedToBackground: {},
+    cancelling: false,
   });
+  controllers().set(id, new AbortController());
   return id;
+}
+
+/** Aborted when someone presses Stop scan. Never aborted for an unknown id. */
+export function getScanActivitySignal(id: string): AbortSignal {
+  return controllers().get(id)?.signal ?? new AbortController().signal;
+}
+
+/**
+ * Asks a running scan to stop. Returns false when no such scan is running (it may
+ * have just finished). The scan itself decides how to wind down; see
+ * `runCareerOpsScanner`'s `signal`.
+ */
+export function cancelScanActivity(id: string): boolean {
+  const scan = scans().get(id);
+  const controller = controllers().get(id);
+  if (!scan || !controller) return false;
+  scan.cancelling = true;
+  controller.abort();
+  return true;
 }
 
 export function recordScanSourceProgress(id: string, update: JobDiscoveryProgressUpdate) {
@@ -70,6 +102,7 @@ export function recordCareerBoardProgress(
 
 export function endScanActivity(id: string) {
   scans().delete(id);
+  controllers().delete(id);
 }
 
 export function getActiveScans(): ActiveScan[] {

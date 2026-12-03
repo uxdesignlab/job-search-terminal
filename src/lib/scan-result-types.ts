@@ -31,6 +31,8 @@ export type ScanJobResultSummary = {
    * scan left boards alone because an earlier check still holds them.
    */
   rateLimited?: ScanRateLimitSummary;
+  /** Set when someone pressed Stop scan: company pages not reached yet were left for the next scan. */
+  stoppedEarly?: boolean;
 };
 
 export type ScanRateLimitSummary = {

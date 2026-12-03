@@ -14,6 +14,8 @@ export type DiceScanOptions = {
   remotePreference: string;
   titleFilters?: { positive: string[]; negative: string[] };
   freshnessWindowHours?: FreshnessWindowHours;
+  /** Stop scan: no further search is started once aborted; what was found is still imported. */
+  signal?: AbortSignal;
 };
 
 export type DiceScanResult = {
@@ -312,7 +314,7 @@ export async function runDiceScan(opts: DiceScanOptions): Promise<DiceScanResult
   outer: for (const title of opts.titles.slice(0, 5)) {
     for (const loc of locations.slice(0, 3)) {
       for (let page = 1; page <= 3; page++) {
-        if (jobs.length >= 50) break outer;
+        if (jobs.length >= 50 || opts.signal?.aborted) break outer;
         try {
           const raw = await searchDice(sessionId, {
             keyword: title,

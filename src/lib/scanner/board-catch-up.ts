@@ -26,6 +26,7 @@ import {
   isCareerScanInProgress,
   isRateLimitError,
   loadScanConfig,
+  withBoardDeadline,
   type AtsType,
   type BoardJobContext,
   type DeferredBoard,
@@ -68,6 +69,7 @@ type StateRow = {
   new_jobs_count: number;
   found_job_ids_json: string;
   host_pacing_json: string;
+  stopped_at: string | null;
   updated_at: string;
 };
 
@@ -98,7 +100,7 @@ type QueueRow = {
 export type CatchUpStatus = {
   /**
    * idle: nothing to report. running: checking now. paused: the host refused again
-   * and the check is waiting. finished: done within the last day.
+   * and the check is waiting. finished: done (or stopped, see `stopped`) within the last day.
    */
   state: "idle" | "running" | "paused" | "finished";
   /** Host names in display form, e.g. ["Greenhouse"]. */
@@ -112,9 +114,23 @@ export type CatchUpStatus = {
   startedAt: string | null;
   finishedAt: string | null;
   pausedUntil: string | null;
-  /** Rough minutes left at the current pace, or null when there is nothing left. */
+  /**
+   * True while a scan is running and the check is holding off so the two never
+   * press the same host at once. Nothing is being checked, so there is no estimate.
+   */
+  waitingForScan: boolean;
+  /** True when the user pressed Stop; `remaining` boards were handed back to the next scan. */
+  stopped: boolean;
+  /** Boards not checked because the user stopped the check. 0 unless `stopped`. */
+  leftForNextScan: number;
+  /** Rough minutes left at the current pace, or null when there is nothing left or it is waiting for a scan. */
   etaMinutes: number | null;
 };
+
+/** Identifies one check: a new check rewrites both fields, a joining scan leaves them. */
+function sessionKey(state: StateRow): string {
+  return `${state.origin_scan_id}|${state.started_at}`;
+}
 
 function readState(): StateRow | undefined {
   return getDatabase().prepare("select * from board_catch_up_state where id = ?").get(STATE_ID) as StateRow | undefined;
@@ -208,6 +224,7 @@ export function enqueueDeferredBoards(boards: DeferredBoard[], originScanId: str
            new_jobs_count = 0,
            found_job_ids_json = '[]',
            host_pacing_json = excluded.host_pacing_json,
+           stopped_at = null,
            updated_at = excluded.updated_at`,
       ).run(STATE_ID, JSON.stringify(hosts), originScanId, nowIso, added, JSON.stringify(pacing), nowIso);
     }
@@ -234,6 +251,9 @@ export function getCatchUpStatus(now = new Date()): CatchUpStatus {
     startedAt: null,
     finishedAt: null,
     pausedUntil: null,
+    waitingForScan: false,
+    stopped: false,
+    leftForNextScan: 0,
     etaMinutes: null,
   };
   if (!state) return idle;
@@ -246,9 +266,13 @@ export function getCatchUpStatus(now = new Date()): CatchUpStatus {
   const remaining = [...byHost.values()].reduce((a, b) => a + b, 0);
   const pacing = parsePacing(state.host_pacing_json);
 
+  // The tick does nothing while a scan runs, so neither "paused" nor an estimate
+  // would be true: say it is waiting for the scan instead.
+  const waitingForScan = !state.finished_at && remaining > 0 && isCareerScanInProgress();
+
   // Paused only when every host with work left is waiting; otherwise something is moving.
   const waitingHosts = [...byHost.keys()].filter((h) => isPaused(pacing[h], now));
-  const paused = !state.finished_at && byHost.size > 0 && waitingHosts.length === byHost.size;
+  const paused = !waitingForScan && !state.finished_at && byHost.size > 0 && waitingHosts.length === byHost.size;
   const pausedUntil = paused
     ? waitingHosts.map((h) => pacing[h]!.pausedUntil!).sort()[0] ?? null
     : null;
@@ -260,7 +284,7 @@ export function getCatchUpStatus(now = new Date()): CatchUpStatus {
     const pauseLeft = isPaused(p, now) && p.pausedUntil ? new Date(p.pausedUntil).getTime() - now.getTime() : 0;
     etaMs = Math.max(etaMs, (n * CATCH_UP_TICK_MS) / Math.max(1, p.batchSize) + pauseLeft);
   }
-  const etaMinutes = remaining > 0 ? Math.max(1, Math.ceil(etaMs / 60_000)) : null;
+  const etaMinutes = remaining > 0 && !waitingForScan ? Math.max(1, Math.ceil(etaMs / 60_000)) : null;
 
   return {
     state: state.finished_at ? "finished" : paused ? "paused" : "running",
@@ -273,8 +297,34 @@ export function getCatchUpStatus(now = new Date()): CatchUpStatus {
     startedAt: state.started_at,
     finishedAt: state.finished_at,
     pausedUntil,
+    waitingForScan,
+    stopped: Boolean(state.stopped_at),
+    leftForNextScan: state.stopped_at ? Math.max(0, state.total_count - state.checked_count) : 0,
     etaMinutes,
   };
+}
+
+/**
+ * Stops the background check at the user's request. The boards it had not reached
+ * leave the queue, so the next scan checks them as usual instead of skipping them.
+ * Jobs it already added stay, with their "Found after scan" markers. A tick already
+ * fetching may still add that batch's jobs. Returns false when nothing was running.
+ */
+export function stopCatchUp(now = new Date()): boolean {
+  const db = getDatabase();
+  return db.transaction(() => {
+    const state = readState();
+    if (!state || state.finished_at) return false;
+    db.prepare("delete from board_catch_up_queue").run();
+    const nowIso = now.toISOString();
+    db.prepare("update board_catch_up_state set finished_at = ?, stopped_at = ?, updated_at = ? where id = ?").run(
+      nowIso,
+      nowIso,
+      nowIso,
+      STATE_ID,
+    );
+    return true;
+  })();
 }
 
 let cachedContext: { ctx: BoardJobContext; builtAt: number } | null = null;
@@ -321,6 +371,8 @@ type TickDeps = {
   context?: (now: Date) => BoardJobContext;
   /** Whether a source is still enabled. Defaults to the live scan-source configuration. */
   isSourceEnabled?: (name: string) => boolean;
+  /** Injected in tests; defaults to `BOARD_DEADLINE_MS`. */
+  boardDeadlineMs?: number;
 };
 
 /**
@@ -346,6 +398,10 @@ async function tick(deps: TickDeps): Promise<CatchUpTickResult> {
 
   const now = clock();
   const db = getDatabase();
+  // Which check this tick works for. Stop, then a new scan's refusals, can replace
+  // the singleton row while this tick is fetching; the tick must not then delete
+  // the new check's queue entries or add its counts to the new check.
+  const session = sessionKey(state);
 
   // A company switched off or deleted while its board waited is no longer wanted.
   // Drop it unfetched and take it out of the total, so progress still adds up.
@@ -393,7 +449,9 @@ async function tick(deps: TickDeps): Promise<CatchUpTickResult> {
     // One at a time within a host: the point is to be gentle, not fast.
     for (const board of batch) {
       try {
-        const json = await fetcher(board.api_url);
+        // Without a hard limit, one request that never settles holds `tickInFlight`
+        // and stops the check for good, with nothing on screen to say so.
+        const json = await withBoardDeadline(fetcher(board.api_url), deps.boardDeadlineMs);
         collectBoardJobs(ctx, board.name, board.api_type, json);
       } catch (error) {
         if (isRateLimitError(error)) {
@@ -424,9 +482,11 @@ async function tick(deps: TickDeps): Promise<CatchUpTickResult> {
   const updatedAt = clock().toISOString();
 
   db.transaction(() => {
+    const latest = readState();
+    // Replaced while fetching: the jobs above are saved, but nothing else is ours to touch.
+    if (!latest || sessionKey(latest) !== session) return;
     const remove = db.prepare("delete from board_catch_up_queue where name = ?");
     for (const name of done) remove.run(name);
-    const latest = readState();
     const found = foundIds.length > 0 ? [...parseList(latest?.found_job_ids_json ?? "[]"), ...foundIds] : null;
     // A scan may have saved new refusals while this tick was fetching. Keep the
     // later of the two pauses for every host, and hosts this tick did not touch as saved.

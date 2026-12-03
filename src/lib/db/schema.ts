@@ -1587,5 +1587,14 @@ export const migrations = [
         updated_at text not null
       );
     `
+  },
+  {
+    id: "0072_board_catch_up_stopped",
+    sql: `
+      -- Set when the user pressed Stop on the background check, so its result line
+      -- says "stopped" rather than "done". The boards it had not reached are dropped
+      -- from the queue; the next scan checks them like any other board.
+      alter table board_catch_up_state add column stopped_at text;
+    `
   }
 ];

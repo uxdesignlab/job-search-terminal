@@ -11,6 +11,7 @@ import { enqueueDeferredBoards, getBoardPriorities, getQueuedBoardNames } from "
 import {
   beginScanActivity,
   endScanActivity,
+  getScanActivitySignal,
   recordCareerBoardProgress,
   recordScanSourceProgress,
 } from "./scan-activity";
@@ -25,10 +26,17 @@ export async function runJobDiscoveryScan(input: {
   trigger: ScanTrigger;
   freshnessWindowHours?: FreshnessWindowHours;
   onProgress?: (update: JobDiscoveryProgressUpdate) => void;
+  /** Told the activity id at once, so a caller can offer Stop scan (`cancelScanActivity`). */
+  onStart?: (activityId: string) => void;
 }): Promise<ScanJobResultSummary> {
   // Registered for the Dashboard's live activity panel, which shows scans nobody is
   // watching (scheduled, or sent to the background). Always cleared, even on failure.
   const activityId = beginScanActivity(input.trigger);
+  try {
+    input.onStart?.(activityId);
+  } catch {
+    // Like progress, telling the caller must never interrupt the scan.
+  }
   try {
     return await runJobDiscoveryScanTracked(input, activityId);
   } finally {
@@ -49,6 +57,8 @@ async function runJobDiscoveryScanTracked(
   const titleFilters = getTitleFilters();
   const freshnessWindowHours = input.freshnessWindowHours ?? DEFAULT_FRESHNESS_WINDOW_HOURS;
   const hasAdzuna = Boolean(settings.adzunaAppId && settings.adzunaApiKey);
+  // Stop scan reaches every source: none starts another search once this is aborted.
+  const signal = getScanActivitySignal(activityId);
 
   const reportProgress = (update: JobDiscoveryProgressUpdate) => {
     recordScanSourceProgress(activityId, update);
@@ -116,6 +126,7 @@ async function runJobDiscoveryScanTracked(
         runCareerOpsScanner({
           trigger: input.trigger,
           freshnessWindowHours,
+          signal,
           priorities: getBoardPriorities(),
           skipNames: getQueuedBoardNames(),
           onDeferred: (boards, runId) => enqueueDeferredBoards(boards, runId),
@@ -141,6 +152,7 @@ async function runJobDiscoveryScanTracked(
         }),
       (result) => {
         const checked = `Checked ${result.companiesScanned} company ${result.companiesScanned === 1 ? "source" : "sources"}`;
+        if (result.stoppedEarly) return `${checked} — stopped early, the rest wait for the next scan`;
         const later = (result.rateLimited ?? []).reduce((sum, h) => sum + h.deferred, 0) + (result.alreadyQueued ?? 0);
         return later > 0 ? `${checked} — ${later} will be checked in the background` : checked;
       },
@@ -160,6 +172,7 @@ async function runJobDiscoveryScanTracked(
                 remotePreference: profile.remotePreference,
                 titleFilters,
                 freshnessWindowHours,
+                signal,
               },
               // Adzuna fans out over several queries and can take a while to say
               // nothing. Surfacing each one names the terms actually searched,
@@ -186,6 +199,7 @@ async function runJobDiscoveryScanTracked(
           remotePreference: profile.remotePreference,
           titleFilters,
           freshnessWindowHours,
+          signal,
         }),
       (result) => `Checked Dice — ${result.totalFound} ${result.totalFound === 1 ? "listing" : "listings"} found`,
     ),
@@ -200,6 +214,7 @@ async function runJobDiscoveryScanTracked(
             targetRoles: profile.targetRoles,
             freshnessWindowHours,
             scanIntervalHours: getScanSchedule().intervalHours,
+            signal,
           },
           // One search per keyword; naming each makes a slow or empty run legible.
           (detail) =>
@@ -256,5 +271,8 @@ async function runJobDiscoveryScanTracked(
     unknownDateCount: (careerOps.unknownDateCount ?? 0) + (adzuna?.unknownDate ?? 0) + dice.unknownDate + himalayas.unknownDate,
     staleFilteredCount: (careerOps.staleFilteredCount ?? 0) + (adzuna?.staleFiltered ?? 0) + dice.staleFiltered + himalayas.staleFiltered,
     preferenceFilteredCount: adzuna?.preferenceFiltered ?? 0,
+    // From the scan's own signal, not the career-site result: Stop pressed after the
+    // company pages were done still cut the other sources short.
+    ...(signal.aborted ? { stoppedEarly: true } : {}),
   };
 }

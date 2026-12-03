@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
 import {
   beginScanActivity,
+  cancelScanActivity,
   endScanActivity,
+  getScanActivitySignal,
   getActiveScans,
   recordCareerBoardProgress,
   recordScanSourceProgress,
@@ -28,5 +30,23 @@ describe("scan activity", () => {
     endScanActivity(id);
     recordCareerBoardProgress(id, 1, 2);
     expect(getActiveScans().some((s) => s.id === id)).toBe(false);
+  });
+});
+
+describe("stopping a scan", () => {
+  it("aborts that scan's signal and marks it as stopping", () => {
+    const id = beginScanActivity("scheduled");
+    const signal = getScanActivitySignal(id);
+    expect(signal.aborted).toBe(false);
+    expect(cancelScanActivity(id)).toBe(true);
+    expect(signal.aborted).toBe(true);
+    expect(getActiveScans().find((s) => s.id === id)?.cancelling).toBe(true);
+    endScanActivity(id);
+  });
+
+  it("returns false for a scan that is no longer running", () => {
+    const id = beginScanActivity("manual");
+    endScanActivity(id);
+    expect(cancelScanActivity(id)).toBe(false);
   });
 });
