@@ -345,3 +345,19 @@ describe("Adzuna scans that import nothing", () => {
     expect(result.preferenceFiltered).toBe(7);
   });
 });
+
+describe("Adzuna and Stop scan", () => {
+  it("starts no further search once stopped, and keeps what it found", async () => {
+    const controller = new AbortController();
+    mocks.safeFetch.mockImplementation(async () => {
+      controller.abort();
+      return ok([job("a")]);
+    });
+    const result = await settle(
+      runAggregatorScan(scanOpts({ titles: ["Product Designer", "UX Lead"], signal: controller.signal })),
+    );
+    expect(mocks.safeFetch).toHaveBeenCalledTimes(1);
+    expect(result.totalFound).toBe(1);
+  });
+});
+

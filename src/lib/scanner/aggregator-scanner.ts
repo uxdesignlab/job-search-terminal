@@ -18,6 +18,8 @@ export type AggregatorScanOptions = {
   country?: string;
   titleFilters?: { positive: string[]; negative: string[] };
   freshnessWindowHours?: FreshnessWindowHours;
+  /** Stop scan: no further search is started once aborted; what was found is still imported. */
+  signal?: AbortSignal;
 };
 
 export type AggregatorScanResult = {
@@ -366,6 +368,7 @@ export async function runAggregatorScan(
 
   outer: for (const term of terms) {
     for (const where of lanes) {
+      if (opts.signal?.aborted) break outer;
       const laneLabel = where ? `in "${where}"` : "nationwide";
       onProgress?.(`Searching Adzuna: "${term}" ${laneLabel}…`);
       try {

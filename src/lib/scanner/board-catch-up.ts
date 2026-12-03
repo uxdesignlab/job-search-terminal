@@ -127,6 +127,11 @@ export type CatchUpStatus = {
   etaMinutes: number | null;
 };
 
+/** Identifies one check: a new check rewrites both fields, a joining scan leaves them. */
+function sessionKey(state: StateRow): string {
+  return `${state.origin_scan_id}|${state.started_at}`;
+}
+
 function readState(): StateRow | undefined {
   return getDatabase().prepare("select * from board_catch_up_state where id = ?").get(STATE_ID) as StateRow | undefined;
 }
@@ -393,6 +398,10 @@ async function tick(deps: TickDeps): Promise<CatchUpTickResult> {
 
   const now = clock();
   const db = getDatabase();
+  // Which check this tick works for. Stop, then a new scan's refusals, can replace
+  // the singleton row while this tick is fetching; the tick must not then delete
+  // the new check's queue entries or add its counts to the new check.
+  const session = sessionKey(state);
 
   // A company switched off or deleted while its board waited is no longer wanted.
   // Drop it unfetched and take it out of the total, so progress still adds up.
@@ -473,9 +482,11 @@ async function tick(deps: TickDeps): Promise<CatchUpTickResult> {
   const updatedAt = clock().toISOString();
 
   db.transaction(() => {
+    const latest = readState();
+    // Replaced while fetching: the jobs above are saved, but nothing else is ours to touch.
+    if (!latest || sessionKey(latest) !== session) return;
     const remove = db.prepare("delete from board_catch_up_queue where name = ?");
     for (const name of done) remove.run(name);
-    const latest = readState();
     const found = foundIds.length > 0 ? [...parseList(latest?.found_job_ids_json ?? "[]"), ...foundIds] : null;
     // A scan may have saved new refusals while this tick was fetching. Keep the
     // later of the two pauses for every host, and hosts this tick did not touch as saved.

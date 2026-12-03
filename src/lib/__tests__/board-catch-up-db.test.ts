@@ -297,4 +297,31 @@ describe("board catch-up", () => {
     catchUp.enqueueDeferredBoards([board("d")], "scan-2", t1);
     expect(catchUp.getCatchUpStatus(t1).stopped).toBe(false);
   });
+
+  it("a tick still fetching when its check is stopped and replaced leaves the new check alone", async () => {
+    const { catchUp, context } = await load();
+    const t0 = new Date("2026-08-17T12:00:00Z");
+    catchUp.enqueueDeferredBoards([board("old")], "scan-1", t0);
+    const t1 = new Date(t0.getTime() + catchUp.INITIAL_BACKOFF_MS + 1);
+
+    let release: (value: unknown) => void = () => {};
+    const fetcher = () => new Promise<unknown>((resolve) => (release = resolve));
+    const tick = catchUp.runCatchUpTick({ fetcher, context, isSourceEnabled: () => true, now: () => t1 });
+    await new Promise((r) => setTimeout(r, 5));
+
+    // Stop, then a new scan's refusals start a new check, re-queueing the same name.
+    catchUp.stopCatchUp(t1);
+    catchUp.enqueueDeferredBoards([board("old"), board("new")], "scan-2", t1);
+
+    release(payload("old"));
+    await tick;
+
+    const status = catchUp.getCatchUpStatus(t1);
+    expect(status.stopped).toBe(false);
+    expect(status.total).toBe(2);
+    expect(status.checked).toBe(0);
+    expect(status.newJobsCount).toBe(0);
+    expect([...catchUp.getQueuedBoardNames()].sort()).toEqual(["new", "old"]);
+  });
 });
+

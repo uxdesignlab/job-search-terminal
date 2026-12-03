@@ -494,3 +494,20 @@ describe("runHimalayasScan — handing matched jobs to the importer", () => {
     expect(result.jobs.map((j) => j.title)).toEqual(["Product Designer"]);
   });
 });
+
+describe("runHimalayasScan — Stop scan", () => {
+  it("starts no further search once stopped", async () => {
+    const controller = new AbortController();
+    mocks.safeFetch.mockImplementation(async (url: string) => {
+      controller.abort();
+      return resultsAging(1)(url);
+    });
+
+    await scan({ titleFilters: { positive: ["UX", "product design"], negative: [] }, signal: controller.signal });
+
+    // The page in flight when Stop was pressed finishes; nothing after it is sent.
+    expect(mocks.safeFetch).toHaveBeenCalledTimes(1);
+    expect(mocks.findEmployerPostings).not.toHaveBeenCalled();
+  });
+});
+

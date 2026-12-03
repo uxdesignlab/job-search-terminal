@@ -57,6 +57,8 @@ async function runJobDiscoveryScanTracked(
   const titleFilters = getTitleFilters();
   const freshnessWindowHours = input.freshnessWindowHours ?? DEFAULT_FRESHNESS_WINDOW_HOURS;
   const hasAdzuna = Boolean(settings.adzunaAppId && settings.adzunaApiKey);
+  // Stop scan reaches every source: none starts another search once this is aborted.
+  const signal = getScanActivitySignal(activityId);
 
   const reportProgress = (update: JobDiscoveryProgressUpdate) => {
     recordScanSourceProgress(activityId, update);
@@ -124,7 +126,7 @@ async function runJobDiscoveryScanTracked(
         runCareerOpsScanner({
           trigger: input.trigger,
           freshnessWindowHours,
-          signal: getScanActivitySignal(activityId),
+          signal,
           priorities: getBoardPriorities(),
           skipNames: getQueuedBoardNames(),
           onDeferred: (boards, runId) => enqueueDeferredBoards(boards, runId),
@@ -170,6 +172,7 @@ async function runJobDiscoveryScanTracked(
                 remotePreference: profile.remotePreference,
                 titleFilters,
                 freshnessWindowHours,
+                signal,
               },
               // Adzuna fans out over several queries and can take a while to say
               // nothing. Surfacing each one names the terms actually searched,
@@ -196,6 +199,7 @@ async function runJobDiscoveryScanTracked(
           remotePreference: profile.remotePreference,
           titleFilters,
           freshnessWindowHours,
+          signal,
         }),
       (result) => `Checked Dice — ${result.totalFound} ${result.totalFound === 1 ? "listing" : "listings"} found`,
     ),
@@ -210,6 +214,7 @@ async function runJobDiscoveryScanTracked(
             targetRoles: profile.targetRoles,
             freshnessWindowHours,
             scanIntervalHours: getScanSchedule().intervalHours,
+            signal,
           },
           // One search per keyword; naming each makes a slow or empty run legible.
           (detail) =>
@@ -266,5 +271,8 @@ async function runJobDiscoveryScanTracked(
     unknownDateCount: (careerOps.unknownDateCount ?? 0) + (adzuna?.unknownDate ?? 0) + dice.unknownDate + himalayas.unknownDate,
     staleFilteredCount: (careerOps.staleFilteredCount ?? 0) + (adzuna?.staleFiltered ?? 0) + dice.staleFiltered + himalayas.staleFiltered,
     preferenceFilteredCount: adzuna?.preferenceFiltered ?? 0,
+    // From the scan's own signal, not the career-site result: Stop pressed after the
+    // company pages were done still cut the other sources short.
+    ...(signal.aborted ? { stoppedEarly: true } : {}),
   };
 }
