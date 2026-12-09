@@ -115,6 +115,19 @@ describe("acting on a follow-up", () => {
     expect(q.getApplicationByJobId(id)!.status).toBe("Interviewing");
   });
 
+  it("Done and Snooze still work on an application whose job no longer exists", () => {
+    client.getDatabase()
+      .prepare(
+        `insert into applications (id, job_id, company, role, status, applied_date, follow_up_date, notes, contact, response_status, fit_score)
+         values ('application-external', 'external-1', 'Globex', 'Lead Designer', 'Applied', '2026-11-01', '2026-12-01', '', '', 'Applied', 0)`
+      )
+      .run();
+    q.rescheduleApplicationFollowUp("external-1", "2026-12-20");
+    expect(q.getApplicationByJobId("external-1")!.followUpDate).toBe("2026-12-20");
+    q.completeApplicationFollowUp("external-1");
+    expect(q.getApplicationByJobId("external-1")!.followUpDate).toBe("");
+  });
+
   it("snooze moves only the date", () => {
     q.updateApplicationStatus({ jobId: id, status: "Recruiter responded" });
     q.setApplicationFollowUp(id, { followUpDate: "2026-12-01", notes: "Keep the plan" });

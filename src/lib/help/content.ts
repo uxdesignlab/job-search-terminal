@@ -1165,7 +1165,7 @@ export const helpPages: HelpPage[] = [
         id: "notes",
         title: "Keep notes about a job",
         intro:
-          "Each job has a Notes box at the bottom of its Apply tab. Use it for anything you want to remember: a call you had, who you spoke to, or an answer you typed into the employer's application form.",
+          "Each job has a Notes box on its Apply tab, just above Application assistant. Use it for anything you want to remember: a call you had, who you spoke to, or an answer you typed into the employer's application form.",
         bullets: [
           "Choose Note for something that happened, or My answer for an answer you gave on the form. My answer has a spot for the question too.",
           "Notes are listed newest first, each with the date and time you wrote it. Edit fixes a typo; Delete removes it for good.",

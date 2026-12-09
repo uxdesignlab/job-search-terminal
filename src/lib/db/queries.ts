@@ -1321,6 +1321,13 @@ export function updateApplicationStatus(input: ApplicationStatusUpdateInput) {
 
 /** Creates the applications row for a job that has none yet, carrying the job's current status. */
 function ensureApplicationRow(jobId: string): ApplicationRecord {
+  // An application can outlive its job (an external application, or a deleted
+  // posting). It still shows on the Applications page, so Done and Snooze must
+  // work on it: only creating a new row needs the job.
+  const existing = getDatabase()
+    .prepare("select 1 from applications where job_id = ?")
+    .get(jobId);
+  if (existing) return getApplicationByJobId(jobId)!;
   const job = getJobById(jobId);
   if (!job) throw new Error(`Job not found: ${jobId}`);
   getDatabase()
