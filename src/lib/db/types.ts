@@ -877,6 +877,27 @@ export type ApplicationAnswerDraftInput = {
   modelUsed?: string;
 };
 
+/** What an entry in a job's notes log records. `follow-up` entries are written by "Mark done". */
+export type ApplicationNoteKind = "note" | "answer" | "follow-up";
+
+export type ApplicationNoteRecord = {
+  id: string;
+  jobId: string;
+  kind: ApplicationNoteKind;
+  /** The question an `answer` entry answered; empty for other kinds. */
+  question: string;
+  body: string;
+  createdAt: string;
+  updatedAt: string;
+};
+
+export type ApplicationNoteInput = {
+  jobId: string;
+  kind: ApplicationNoteKind;
+  question?: string;
+  body: string;
+};
+
 export type ApplicationStatusUpdateInput = {
   jobId: string;
   status: ApplicationStatus;

@@ -13,6 +13,8 @@ import {
 } from "@/components/ui/data-table-sort-filter";
 import { dataTableClass, dataTableStickyHeadClass } from "@/components/ui/table";
 import { cn } from "@/lib/utils";
+import { daysOverdue, isFollowUpDue, isFollowUpOverdue } from "@/lib/applications/follow-up";
+import { FollowUpQuickActions } from "./follow-up-quick-actions";
 import type { ApplicationRecord } from "@/lib/db/types";
 import {
   TABLE_SAVED_FILTER_STORAGE_KEYS,
@@ -43,17 +45,8 @@ const COL_WIDTHS: Record<SortCol, string> = {
   fit: "9%",
 };
 
-function isOverdue(followUpDate: string, status: string, todayIso: string): boolean {
-  if (TERMINAL_STATUSES.has(status) || !followUpDate) return false;
-  return followUpDate < todayIso;
-}
-
-function daysDue(followUpDate: string, todayIso: string): number {
-  const msPerDay = 86_400_000;
-  return Math.floor(
-    (new Date(todayIso).getTime() - new Date(followUpDate).getTime()) / msPerDay,
-  );
-}
+const isOverdue = isFollowUpOverdue;
+const daysDue = daysOverdue;
 
 function statusTone(status: string) {
   if (status === "Rejected") return "danger" as const;
@@ -253,6 +246,13 @@ export function ApplicationsTable({ rows, todayIso }: Props) {
                           <Badge tone="neutral">Upcoming</Badge>
                         )}
                     </div>
+                    {isFollowUpDue(application.followUpDate, application.status, todayIso) ? (
+                      <FollowUpQuickActions
+                        className="mt-1.5"
+                        jobId={application.jobId}
+                        label={`${application.role} at ${application.company}`}
+                      />
+                    ) : null}
                   </td>
                   <td className="py-3 pr-4 font-medium">{application.fitScore}%</td>
                 </tr>

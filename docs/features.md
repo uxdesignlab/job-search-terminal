@@ -1544,7 +1544,31 @@ now stop and ask you to evaluate first.
     the "why fit" answer and lists all gaps as supporting evidence for custom
     questions.
 - Application status selector: move the job through the 11-status funnel.
-- Follow-up date picker.
+- **Follow-up card** (`apply-tab.tsx`). **Follow-up date** + **Follow-up plan** +
+  **Save follow-up** set (or, with the date emptied, clear) the follow-up through
+  `setApplicationFollowUp`. Saving never changes the status — it used to post a
+  hidden `status="Follow-up needed"`, which overwrote statuses such as "Recruiter
+  responded". **Remove follow-up** clears the date and keeps the plan.
+  - When a follow-up is due today, overdue, or upcoming (`followUpState`), the card
+    shows a badge (**Due today**, **Overdue Nd**, **Upcoming**), the saved plan, and:
+    - **Mark done** with optional **What happened?** and **Next follow-up** date →
+      `completeApplicationFollowUp`: clears the date (or sets the next one) and the
+      plan, writes a `follow-up` entry to Notes ("Followed up (was due …)", the plan,
+      what happened, next date), and moves a "Follow-up needed" job back to
+      "Applied" without touching `applied_date`. Other statuses stay as they are.
+    - **In 3 days / In 1 week / In 2 weeks** → `rescheduleApplicationFollowUp`: only
+      the date moves, counted from today.
+  - Closed statuses (Rejected, Archived, Skipped, Offer) show no due/overdue state.
+- **Notes** (`ApplicationNotesPanel`, `src/components/application-notes-panel.tsx`):
+  a dated log for the job, newest first. **Type** is **Note** or **My answer**
+  (adds a **Question (optional)** field, for answers the user wrote on the employer's
+  form instead of using the assistant's drafts). Each entry shows its type badge
+  (**Note**, **My answer**, **Follow-up done**), date and time ("· edited" once
+  changed), and **Edit** / **Delete** (with a confirm). Stored in `application_notes`;
+  never sent to an AI provider. Server actions in `jobs/[id]/page.tsx`:
+  `addNoteAction`, `updateNoteAction`, `deleteNoteAction`; follow-up actions
+  `saveFollowUpAction`, `completeFollowUpAction`, `snoozeFollowUpAction`,
+  `clearFollowUpAction`.
 - Contact field.
 
 **Sub-pages from Job Detail:**
@@ -1793,7 +1817,23 @@ Application funnel tracker with two view modes:
   links carry a scroll margin so keyboard focus is not hidden behind the sticky headers.
 
 **Features:**
-- Follow-up overdue alerts (highlighted when past the follow-up date).
+- **Overdue follow-ups box** at the top of the page lists every overdue application
+  (oldest due first) with a link to its Apply tab, how many days late it is, and
+  **Done** / **Snooze 1 week** buttons. It replaced a count-only banner that told the
+  user to act in the table, where there was nothing to press; listing them also
+  covers applications whose status has no board column (e.g. Found).
+- **Done / Snooze 1 week** (`FollowUpQuickActions`, `src/components/follow-up-quick-actions.tsx`)
+  also appear on kanban cards and in the table's Follow-up cell whenever a follow-up
+  is due today or overdue. They call `completeFollowUpAction` / `snoozeFollowUpAction`
+  in `src/app/applications/actions.ts` and stop pointer/key events so pressing one
+  never starts a card drag. **Done** here is Mark done with no outcome text.
+- Due/overdue is decided by `src/lib/applications/follow-up.ts` for the banner,
+  table, board, Apply tab, and the Dashboard's **Follow-ups due** metric (due today
+  or earlier, closed statuses excluded — the Dashboard previously still counted
+  Rejected, Skipped, and Offer). "Today" is the local date, not UTC.
+- The kanban keeps a local copy of the rows so a drag moves a card instantly; it now
+  re-takes the server's rows whenever they change, so a refresh after Done or Snooze
+  shows up on the board.
 - Status transition buttons inline in each row.
 - Filter by status, overdue, or company.
 - Column filters and saved filter presets (same system as the Jobs table).

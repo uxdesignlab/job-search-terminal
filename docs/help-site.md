@@ -85,6 +85,7 @@ found with **no help coverage at all** are now covered:
 | Evidence bank | `/evidence`, reached from Analytics and Dashboard | `insights` guide → `evidence-bank` |
 | Strategy (and AI Prompts tab) | `/strategy`, Account menu | `insights` guide → `strategy`, `ai-prompts` |
 | Archived jobs | `/archived`, linked from the Jobs header | `applications` guide → `archived-page` |
+| Follow-up actions and job Notes | Apply tab, Applications overdue box | `applications` guide → `follow-ups`, `notes`; `troubleshooting` → `follow-up-stuck` |
 | Email job-alert imports | Pending candidate approval flow | `job-search` guide → `email-alerts` |
 
 The same pass added the story-consolidation wizard (`/interview-prep/consolidate`)

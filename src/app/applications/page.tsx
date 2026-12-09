@@ -2,22 +2,20 @@ import type { ApplicationTableRow } from "@/components/applications-table";
 import { ApplicationsView } from "@/components/applications-view";
 import { Card, CardDescription, CardHeader, CardTitle, EmptyState, PageHeader, StatCard } from "@/components/ui";
 import { Shell } from "@/components/ui/shell";
+import Link from "next/link";
+import { FollowUpQuickActions } from "@/components/follow-up-quick-actions";
+import { daysOverdue, isFollowUpOverdue, todayIso } from "@/lib/applications/follow-up";
 import { getApplications, getFunnelStages, getJobById } from "@/lib/db/queries";
 
 export const dynamic = "force-dynamic";
 
-const TERMINAL_STATUSES = new Set(["Rejected", "Archived", "Skipped", "Offer"]);
-
-function isOverdue(followUpDate: string, status: string): boolean {
-  if (TERMINAL_STATUSES.has(status) || !followUpDate) return false;
-  return followUpDate < new Date().toISOString().slice(0, 10);
-}
-
 export default function ApplicationsPage() {
   const applications = getApplications();
   const funnel = getFunnelStages();
-  const today = new Date().toISOString().slice(0, 10);
-  const overdueCount = applications.filter((a) => isOverdue(a.followUpDate, a.status)).length;
+  const today = todayIso();
+  const overdue = applications
+    .filter((a) => isFollowUpOverdue(a.followUpDate, a.status, today))
+    .sort((a, b) => a.followUpDate.localeCompare(b.followUpDate));
   const applicationRows: ApplicationTableRow[] = applications.map((a) => ({
     ...a,
     jobExists: Boolean(getJobById(a.jobId)),
@@ -34,14 +32,47 @@ export default function ApplicationsPage() {
           title="Applications"
         />
 
-        {overdueCount > 0 && (
-          <div className="flex items-start gap-3 rounded-panel border border-warning/40 bg-warning/10 px-4 py-3" role="alert">
-            <span aria-hidden="true" className="mt-0.5 text-warning">⚠</span>
-            <p className="text-sm text-ink">
-              <span className="font-semibold">{overdueCount} follow-up{overdueCount !== 1 ? "s" : ""} overdue.</span>{" "}
-              Review the table below and take action on each marked application.
-            </p>
-          </div>
+        {overdue.length > 0 && (
+          <section
+            aria-labelledby="overdue-follow-ups-heading"
+            className="grid gap-3 rounded-panel border border-warning/40 bg-warning/10 px-4 py-3"
+          >
+            <div className="flex items-start gap-3">
+              <span aria-hidden="true" className="mt-0.5 text-warning">⚠</span>
+              <p className="text-sm text-ink">
+                <span className="font-semibold" id="overdue-follow-ups-heading">
+                  {overdue.length} follow-up{overdue.length !== 1 ? "s" : ""} overdue.
+                </span>{" "}
+                Press <span className="font-medium">Done</span> once you have followed up, or{" "}
+                <span className="font-medium">Snooze 1 week</span> to check back later. To write down what happened,
+                open the job and use its Apply tab.
+              </p>
+            </div>
+            <ul className="grid gap-2 pl-7">
+              {overdue.map((application) => {
+                const days = daysOverdue(application.followUpDate, today);
+                const label = `${application.role} at ${application.company}`;
+                return (
+                  <li className="flex flex-wrap items-center justify-between gap-2" key={application.id}>
+                    <span className="min-w-0 text-sm text-ink">
+                      {getJobById(application.jobId) ? (
+                        <Link
+                          className="font-medium text-accent hover:underline"
+                          href={`/jobs/${application.jobId}?tab=apply`}
+                        >
+                          {application.role}
+                        </Link>
+                      ) : (
+                        <span className="font-medium">{application.role}</span>
+                      )}
+                      <span className="text-muted"> · {application.company} · {days} day{days !== 1 ? "s" : ""} late</span>
+                    </span>
+                    <FollowUpQuickActions jobId={application.jobId} label={label} />
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
         )}
 
         <section aria-label="Application funnel" className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">

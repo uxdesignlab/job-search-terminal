@@ -28,6 +28,8 @@ import {
   TABLE_SORT_FILTER_STATE_STORAGE_KEYS,
 } from "@/lib/table-saved-filter-storage-keys";
 import { cn } from "@/lib/utils";
+import { daysOverdue, isFollowUpDue, isFollowUpOverdue } from "@/lib/applications/follow-up";
+import { FollowUpQuickActions } from "./follow-up-quick-actions";
 import type { ApplicationTableRow } from "./applications-table";
 
 // Active funnel columns — "Rejected" is the Closed rail, handled separately
@@ -59,7 +61,6 @@ const STATUS_TO_COLUMN: Record<string, ColumnId> = {
   Rejected: "Rejected",
 };
 
-const TERMINAL_STATUSES = new Set(["Rejected", "Archived", "Skipped", "Offer"]);
 
 const CLOSE_OUTCOMES = ["Rejected", "Role closed", "No response", "Withdrew", "Duplicate", "Other"];
 
@@ -72,16 +73,8 @@ const STICKY_FILTER_BAR_CLASS =
 const STICKY_COLUMN_HEADER_CLASS =
   "mb-2 flex items-center gap-2 bg-panel pb-2 shadow-[0_1px_0_0_rgb(var(--color-border))] lg:sticky lg:top-[calc(var(--shell-header-offset)+2.875rem)] lg:z-20";
 
-function isOverdue(followUpDate: string, status: string, todayIso: string): boolean {
-  if (TERMINAL_STATUSES.has(status) || !followUpDate) return false;
-  return followUpDate < todayIso;
-}
-
-function daysDue(followUpDate: string, todayIso: string): number {
-  return Math.floor(
-    (new Date(todayIso).getTime() - new Date(followUpDate).getTime()) / 86_400_000,
-  );
-}
+const isOverdue = isFollowUpOverdue;
+const daysDue = daysOverdue;
 
 function statusTone(status: string) {
   if (status === "Interviewing" || status === "Offer") return "success" as const;
@@ -163,6 +156,9 @@ function ApplicationCardInner({
             <span className="text-xs text-muted">Follow-up {row.followUpDate}</span>
           ))}
       </div>
+      {!ghost && isFollowUpDue(row.followUpDate, row.status, todayIso) ? (
+        <FollowUpQuickActions jobId={row.jobId} label={`${row.role} at ${row.company}`} />
+      ) : null}
     </div>
   );
 }
@@ -379,6 +375,14 @@ type Props = {
 
 export function ApplicationsKanban({ rows, todayIso }: Props) {
   const [cards, setCards] = useState<ApplicationTableRow[]>(rows);
+  // Cards are a local copy so a drag can move one before the server answers. Take
+  // the server's rows whenever they change (a refresh after Done or Snooze), or the
+  // board keeps showing a follow-up that has already been dealt with.
+  const [syncedRows, setSyncedRows] = useState(rows);
+  if (rows !== syncedRows) {
+    setSyncedRows(rows);
+    setCards(rows);
+  }
   const [activeCard, setActiveCard] = useState<ApplicationTableRow | null>(null);
   const [overColumnId, setOverColumnId] = useState<ColumnId | null>(null);
   const [closingCard, setClosingCard] = useState<ClosingCard | null>(null);
