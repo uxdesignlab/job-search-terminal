@@ -1,7 +1,13 @@
 "use server";
 
 import { revalidatePath } from "next/cache";
-import { updateApplicationNotes, updateApplicationStatus } from "@/lib/db/queries";
+import {
+  completeApplicationFollowUp,
+  rescheduleApplicationFollowUp,
+  updateApplicationNotes,
+  updateApplicationStatus
+} from "@/lib/db/queries";
+import { addDaysIso, todayIso } from "@/lib/applications/follow-up";
 import { isApplicationStatus } from "@/lib/applications/status";
 
 export async function moveApplicationAction(jobId: string, newStatus: string) {
@@ -18,4 +24,22 @@ export async function closeApplicationAction(jobId: string, outcome: string, not
     updateApplicationNotes(jobId, parts.join("\n"));
   }
   revalidatePath("/applications");
+}
+
+/** "Done" on an overdue card or row: same as Mark done on the Apply tab, with no outcome text. */
+export async function completeFollowUpAction(jobId: string) {
+  completeApplicationFollowUp(jobId);
+  revalidateFollowUpViews(jobId);
+}
+
+export async function snoozeFollowUpAction(jobId: string, days: number) {
+  if (!Number.isInteger(days) || days < 1 || days > 60) throw new Error(`Unsupported snooze: ${days}`);
+  rescheduleApplicationFollowUp(jobId, addDaysIso(todayIso(), days));
+  revalidateFollowUpViews(jobId);
+}
+
+function revalidateFollowUpViews(jobId: string) {
+  revalidatePath("/applications");
+  revalidatePath("/dashboard");
+  revalidatePath(`/jobs/${jobId}`);
 }

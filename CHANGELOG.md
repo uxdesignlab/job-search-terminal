@@ -15,6 +15,48 @@ the numbers mean and when they change.
 
 ---
 
+## 0.26.0 — 2026-12-09 — Follow-ups you can finish, and notes for every job
+
+**Added**
+
+- **Mark done** on a job's Apply tab. Once you have followed up, write what
+  happened (if you like), pick the next follow-up day if you need one, and press
+  **Mark done**. The reminder clears and the follow-up is saved to the job's
+  Notes. A job at **Follow-up needed** moves back to **Applied**.
+- **Move a follow-up to later**: **In 3 days**, **In 1 week**, or **In 2 weeks**
+  on the Apply tab, and **Remove follow-up** to drop it.
+- **Done** and **Snooze 1 week** buttons on overdue applications on the
+  Applications page — in the yellow overdue box, on board cards, and in the
+  table.
+- **Notes** on every job's Apply tab: a dated list of what happened, who you
+  spoke to, and the answers you wrote on an employer's form (choose **My answer**
+  and add the question). Edit or delete any entry. Notes stay on your computer
+  and are never sent to an AI service.
+
+**Changed**
+
+- The overdue box on the Applications page now lists each overdue application
+  with its own buttons, instead of only a count.
+- The note under the follow-up date is now called **Follow-up plan**, since it is
+  the plan for that day; your lasting notes go in **Notes**.
+- The Dashboard's **Follow-ups due** no longer counts Rejected, Skipped, or Offer
+  jobs, matching the Applications page.
+
+**Fixed**
+
+- **Save follow-up** no longer changes the job's status. It used to set every job
+  to **Follow-up needed**, so saving a date on a job at **Recruiter responded**
+  quietly moved it backwards.
+- Emptying the follow-up date and saving now removes the follow-up. Before, the
+  old date stayed.
+- The Applications board now updates after a change made outside a drag, instead
+  of showing the old card until you reload.
+- A follow-up due today no longer turns overdue in the evening when the UTC date
+  rolls over.
+
+The database gains one table the first time the app starts after updating. Your
+existing follow-up dates and notes are kept.
+
 ## 0.25.0 — 2026-12-03 — Scans you can stop, and that cannot get stuck
 
 **Added**

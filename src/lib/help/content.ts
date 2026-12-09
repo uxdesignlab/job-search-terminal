@@ -1066,6 +1066,7 @@ export const helpPages: HelpPage[] = [
           "A salary question uses the range from the posting if it has one, and always your saved target from your profile. If the posting has no range, the app looks up the market range for the role while it makes your resume, without making you wait for it. Draft answers straight after a resume and the research may not have finished yet, so the salary answer rests on your saved target alone. Draft the answers again a minute later to include the research.",
           "Keep answers truthful and consistent with your resume.",
           "Do not let the app or an assistant submit the application for you.",
+          "Wrote your own answer on the employer's form instead? Save it in Notes on the same tab: choose My answer, add the question, and paste what you wrote. Next time a similar question comes up, it is there to reuse.",
         ],
       },
       {
@@ -1097,7 +1098,7 @@ export const helpPages: HelpPage[] = [
     shortTitle: "Applications",
     description: "Keep track of where every application stands, so nothing you sent quietly disappears.",
     category: "Track",
-    readTime: "9 min",
+    readTime: "11 min",
     icon: "applications",
     image: {
       src: "/images/job-search-terminal/job-search-terminal-applications-kanban.png",
@@ -1105,7 +1106,8 @@ export const helpPages: HelpPage[] = [
     },
     highlights: [
       "A status is what turns a pile of jobs into something you can actually work through.",
-      "Follow-up dates drive the action queue.",
+      "Follow-up dates drive the action queue. When one comes due, mark it done or move it to a later day.",
+      "Each job has a Notes log on its Apply tab for what happened and the answers you gave.",
       "Archive is reversible; delete is final.",
     ],
     sections: [
@@ -1127,8 +1129,49 @@ export const helpPages: HelpPage[] = [
         bullets: [
           "The table view is for working: sorting, filtering, and checking when you applied to what.",
           "The board view lays out the same jobs in columns by status. It is for stepping back — you can see at a glance whether you are applying plenty but hearing nothing, or the reverse.",
-          "Anything whose follow-up date has passed is marked overdue, so a chase you meant to do does not quietly disappear.",
+          "Anything whose follow-up date has passed is marked overdue, so a chase you meant to do does not quietly disappear. The yellow box at the top lists each one with Done and Snooze 1 week buttons, and the same buttons appear on its card and table row.",
           "If you keep building the same filter, save it and pick it from the list next time.",
+        ],
+      },
+      {
+        id: "follow-ups",
+        title: "Set a follow-up and act on it",
+        intro:
+          "A follow-up is a day you plan to check back — usually a week or two after applying, or after a recruiter goes quiet. The app reminds you; it never sends anything for you.",
+        steps: [
+          {
+            title: "Set the day",
+            body: "Open the job, go to its Apply tab, and pick a Follow-up date. In Follow-up plan, write what you mean to do, such as email the recruiter about timing. Press Save follow-up. The job keeps its status — setting a follow-up does not change Recruiter responded or anything else.",
+          },
+          {
+            title: "Follow up yourself",
+            body: "On the day, the job shows Due today, and after it Overdue. Send your email or message the way you normally would.",
+          },
+          {
+            title: "Mark it done",
+            body: "Back on the Apply tab, write what happened in What happened? if you like, and pick a Next follow-up date if you will need to check again. Press Mark done. The reminder clears, and an entry goes into Notes with the date it was due, your plan, and what happened. A job at Follow-up needed moves back to Applied; any other status stays as it is.",
+          },
+          {
+            title: "Or move it to later",
+            body: "Not ready yet? Press In 3 days, In 1 week, or In 2 weeks. Only the date changes. To drop a follow-up altogether, press Remove follow-up, or empty the date and save.",
+          },
+        ],
+        callout: {
+          title: "Faster from the Applications page",
+          body: "Done and Snooze 1 week also sit on every overdue job on the Applications page. Done there works like Mark done with nothing written in What happened.",
+        },
+      },
+      {
+        id: "notes",
+        title: "Keep notes about a job",
+        intro:
+          "Each job has a Notes box at the bottom of its Apply tab. Use it for anything you want to remember: a call you had, who you spoke to, or an answer you typed into the employer's application form.",
+        bullets: [
+          "Choose Note for something that happened, or My answer for an answer you gave on the form. My answer has a spot for the question too.",
+          "Notes are listed newest first, each with the date and time you wrote it. Edit fixes a typo; Delete removes it for good.",
+          "Mark done on a follow-up adds an entry here by itself, so you can see every time you chased this job.",
+          "Notes stay on your computer. They are not sent to an AI service, and they do not change your resume or your answers.",
+          "A job with notes is never removed by automatic cleanup. Deleting the job deletes its notes too.",
         ],
       },
       {
@@ -1494,6 +1537,15 @@ export const helpPages: HelpPage[] = [
           "If you imported jobs from a private page before this update, run Verify active postings again. The app now treats the import's automatic link lookup as part of the scan, so untouched Found jobs can appear in the cleanup preview.",
           "If archiving fails, retry. An archive batch is saved together, so a database failure does not leave half the batch archived. Open Why jobs were kept to inspect skipped results.",
           "Older actions that left no saved record may not be recognized as activity. Review the candidates before confirming; you can restore mistakes from Archived.",
+        ],
+      },
+      {
+        id: "follow-up-stuck",
+        title: "A follow-up will not go away",
+        bullets: [
+          "Press Done on the Applications page, or Mark done on the job's Apply tab. Changing the status does not clear the date — only Rejected, Skipped, Archived, and Offer stop it counting as overdue.",
+          "If the overdue box names a job you cannot find on the board, the board only has columns for Applied through Offer. Use the buttons in the box itself, or click the job's name to open its Apply tab.",
+          "If a button says Couldn't save. Try again., press it once more. If it keeps failing, reload the page; the app may have been restarted.",
         ],
       },
       {

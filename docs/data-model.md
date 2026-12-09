@@ -78,6 +78,7 @@ and initializes an empty local profile if the database is empty.
 | `0068_resume_writer_and_generation_timing` | Adds `ai_settings.resume_writer_provider` (the provider that writes resumes, independently of the main chain; `''` follows the chain), `generated_documents.generation_ms` / `provider_used` / `model_used` / `generation_stages_json` (how long a resume took, per stage, and what wrote it), and the `ai_provider_status` table recording providers that have run out of paid credits. All defaulted; existing documents read as 0 ms with no provider, which the editor treats as "not recorded" |
 | `0069_untouched_job_cleanup` | Adds `jobs.user_activity_at` (the durable marker that protects a job from cleanup), `jobs.liveness_reason` and `jobs.liveness_evidence_url` (what a posting check found and the page it read), and `jobs.cleanup_archive_reason` (why cleanup archived a job). All default to `''`, so existing jobs start unprotected and unverified; a backfill in the query layer, not in this migration, marks jobs with recorded user work. See [Untouched job cleanup](#untouched-job-cleanup-0069) |
 | `0070_source_recheck_results` | Adds `source_recheck_results`, the newest Settings → Cleanup → Re-check verdict per source, so a board that still fails keeps saying so after a reload. Kept apart from `source_check_runs` so re-checking a few disabled boards never claims the whole list was validated. See [source_recheck_results](#source_recheck_results) |
+| `0073_application_notes` | Adds `application_notes`, a per-job dated log of the user's own notes, the answers they gave on employer forms, and a record of each completed follow-up. See [application_notes](#application_notes) |
 
 ---
 
@@ -444,11 +445,49 @@ Application tracking record linked to a job.
 | `status` | Application status (matches job status values) |
 | `applied_date` | ISO date when user applied |
 | `follow_up_date` | ISO date for next follow-up |
-| `notes` | Free-text notes, written by the user. Preserved on upsert when the incoming record has none, under the same rule as `linkedin_url` and `work_email`: a provider refresh carries no notes, and blanking them loses writing nothing in the app can recover |
+| `notes` | The **follow-up plan**: what the user means to do on `follow_up_date` (labelled "Follow-up plan" on the Apply tab). Cleared by `completeApplicationFollowUp`, which first copies it into an `application_notes` entry; the dated history of a job lives in `application_notes`, not here. `closeApplicationAction` also writes its close note here. Preserved on upsert when the incoming record has none, under the same rule as `linkedin_url` and `work_email`: a provider refresh carries no notes, and blanking them loses writing nothing in the app can recover |
 | `contact` | Recruiter or contact info |
 | `response_status` | `no_response` / `responded` / etc. |
 | `created_at` | ISO timestamp |
 | `updated_at` | ISO timestamp |
+
+**Follow-up writes.** `setApplicationFollowUp`, `rescheduleApplicationFollowUp`, and
+`completeApplicationFollowUp` (in `queries.ts`) write only `follow_up_date`, `notes`,
+and — for "Follow-up needed" on completion — `status`. They do not go through
+`updateApplicationStatus`, which sets the status and resets `applied_date` to today
+whenever the status is "Applied". Each creates the row first (with the job's current
+status) when none exists, so a follow-up can be set on any job. Due/overdue is
+decided in one place, `src/lib/applications/follow-up.ts` (`followUpState`,
+`isFollowUpOverdue`, `isFollowUpDue`), against the local-timezone date from
+`todayIso()`; closed statuses (Rejected, Archived, Skipped, Offer) never count.
+
+### application_notes
+
+A dated log of what the user wrote down about one job. Added in `0073_application_notes`.
+Keyed by `job_id` rather than by application, so a note can be written for a job
+that has no `applications` row yet. Read by the Apply tab only: nothing here is
+sent to an AI provider or used in resume or answer generation.
+
+| Column | Purpose |
+|---|---|
+| `id` | UUID |
+| `job_id` | FK → `jobs`. Rows are removed by `deleteJob` |
+| `kind` | `note` (something that happened), `answer` (an answer the user gave on the employer's form), or `follow-up` (written by `completeApplicationFollowUp`) — `ApplicationNoteKind` |
+| `question` | The question an `answer` entry answered; `''` for other kinds |
+| `body` | The text. Never empty — `addApplicationNote` / `updateApplicationNote` refuse blank text |
+| `created_at` | ISO timestamp, sort key (newest first, `rowid` breaks ties) |
+| `updated_at` | ISO timestamp; differs from `created_at` once edited, shown as "· edited" |
+
+Index `application_notes_job_idx (job_id, created_at)`. Adding, editing, or deleting
+a note logs an `application` activity, which marks the job with `user_activity_at`;
+the cleanup backfill also treats any `application_notes` row as user work, so a job
+with notes is never archived by automatic cleanup.
+
+Types (`src/lib/db/types.ts`): `ApplicationNoteKind`, `ApplicationNoteRecord`
+(`id, jobId, kind, question, body, createdAt, updatedAt`), `ApplicationNoteInput`
+(`jobId, kind, question?, body`). Queries: `getApplicationNotes(jobId)`,
+`addApplicationNote(input)`, `updateApplicationNote(id, { kind?, question?, body })`,
+`deleteApplicationNote(id)`, `isApplicationNoteKind(value)`.
 
 ### application_answer_drafts
 

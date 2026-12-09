@@ -1596,5 +1596,28 @@ export const migrations = [
       -- from the queue; the next scan checks them like any other board.
       alter table board_catch_up_state add column stopped_at text;
     `
+  },
+  {
+    id: "0073_application_notes",
+    sql: `
+      -- A dated log of what the user wrote down about one job: things that
+      -- happened, answers they typed into an employer's form, and a record of each
+      -- follow-up they completed. Kept apart from applications.notes, which holds
+      -- the single note for the NEXT follow-up and is overwritten as plans change;
+      -- this table only grows unless the user edits or deletes an entry. Keyed by
+      -- job_id, so a note can be written before any applications row exists.
+      create table if not exists application_notes (
+        id text primary key,
+        job_id text not null,
+        -- 'note' | 'answer' | 'follow-up'
+        kind text not null default 'note',
+        -- For an 'answer': the question it answered. Empty otherwise.
+        question text not null default '',
+        body text not null,
+        created_at text not null,
+        updated_at text not null
+      );
+      create index if not exists application_notes_job_idx on application_notes(job_id, created_at);
+    `
   }
 ];

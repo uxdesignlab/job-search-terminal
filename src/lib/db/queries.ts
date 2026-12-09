@@ -3,6 +3,7 @@ import { cleanupCandidateReason } from "../jobs/job-protection";
 import { presentAdzunaLinks } from "../jobs/adzuna-links";
 import { randomUUID } from "node:crypto";
 import { activeApplicationStatuses, suppressesRepost } from "../applications/status";
+import { isFollowUpDue, todayIso } from "../applications/follow-up";
 import { resolveEffectiveKeywordSignals, toKeywordPhrases } from "../evaluation/effective-keywords";
 import { coerceResumeBaseToLane } from "../evaluation/resume-lane-picker";
 import { UNASSESSED_LEGITIMACY } from "../evaluation/legitimacy";
@@ -58,6 +59,9 @@ import type {
   ActivityRecord,
   ApplicationAnswerDraftInput,
   ApplicationAnswerDraftRecord,
+  ApplicationNoteInput,
+  ApplicationNoteKind,
+  ApplicationNoteRecord,
   ApplicationRecord,
   ApplicationStatus,
   ApplicationStatusUpdateInput,
@@ -474,6 +478,7 @@ export function backfillJobActivityProtection() {
       or exists (select 1 from generated_documents d where d.job_id = jobs.id)
       or exists (select 1 from evaluation_feedback f where f.job_id = jobs.id)
       or exists (select 1 from application_answer_drafts d where d.job_id = jobs.id)
+      or exists (select 1 from application_notes n where n.job_id = jobs.id)
       or exists (select 1 from application_preparation p where p.job_id = jobs.id)
       or exists (select 1 from company_research r where r.job_id = jobs.id)
       or exists (select 1 from outreach_drafts d where d.job_id = jobs.id)
@@ -1307,6 +1312,221 @@ export function updateApplicationStatus(input: ApplicationStatusUpdateInput) {
   });
 }
 
+// ─── Follow-ups ───────────────────────────────────────────────────────────────
+//
+// These write only the follow-up columns. They deliberately do not go through
+// updateApplicationStatus, which sets the status (the old "Save follow-up" form
+// forced "Follow-up needed", overwriting "Recruiter responded") and resets
+// applied_date to today whenever the status is "Applied".
+
+/** Creates the applications row for a job that has none yet, carrying the job's current status. */
+function ensureApplicationRow(jobId: string): ApplicationRecord {
+  const job = getJobById(jobId);
+  if (!job) throw new Error(`Job not found: ${jobId}`);
+  getDatabase()
+    .prepare(
+      `insert into applications (
+        id, job_id, company, role, status, applied_date, follow_up_date, notes, contact,
+        response_status, fit_score, updated_at
+      )
+      select @id, @jobId, @company, @role, @status, null, '', '', '', @status, @fitScore, current_timestamp
+      where not exists (select 1 from applications where job_id = @jobId)`
+    )
+    .run({
+      id: `application-${job.id}`,
+      jobId: job.id,
+      company: job.company,
+      role: job.title,
+      status: job.status,
+      fitScore: job.fitScore
+    });
+  return getApplicationByJobId(jobId)!;
+}
+
+/**
+ * Sets (or, with an empty date, clears) a job's follow-up date and its "what to do
+ * then" note. The status is left exactly as it is.
+ */
+export function setApplicationFollowUp(jobId: string, input: { followUpDate: string; notes: string }) {
+  const application = ensureApplicationRow(jobId);
+  getDatabase()
+    .prepare(
+      `update applications
+       set follow_up_date = @followUpDate, notes = @notes, updated_at = current_timestamp
+       where job_id = @jobId`
+    )
+    .run({ jobId, followUpDate: input.followUpDate, notes: input.notes });
+  logActivity(
+    "application",
+    jobId,
+    input.followUpDate ? `Follow-up set for ${input.followUpDate}` : "Follow-up cleared",
+    { previousFollowUpDate: application.followUpDate, followUpDate: input.followUpDate }
+  );
+}
+
+/** Moves a follow-up to a new date, keeping its note and the status. */
+export function rescheduleApplicationFollowUp(jobId: string, followUpDate: string) {
+  const application = ensureApplicationRow(jobId);
+  getDatabase()
+    .prepare("update applications set follow_up_date = @followUpDate, updated_at = current_timestamp where job_id = @jobId")
+    .run({ jobId, followUpDate });
+  logActivity("application", jobId, `Follow-up moved to ${followUpDate}`, {
+    previousFollowUpDate: application.followUpDate,
+    followUpDate
+  });
+}
+
+/**
+ * Records that the user followed up. The follow-up date and its note are cleared
+ * (or the date replaced by `nextFollowUpDate`), and an entry goes into the job's
+ * notes log so the history is not lost with the cleared note.
+ *
+ * A job sitting in "Follow-up needed" moves back to "Applied" — the follow-up is
+ * done and the user is waiting again — without touching its applied date. Every
+ * other status is left alone.
+ */
+export function completeApplicationFollowUp(
+  jobId: string,
+  input: { outcome?: string; nextFollowUpDate?: string } = {}
+) {
+  const application = ensureApplicationRow(jobId);
+  const outcome = input.outcome?.trim() ?? "";
+  const nextFollowUpDate = input.nextFollowUpDate ?? "";
+  const nextStatus = application.status === "Follow-up needed" ? "Applied" : application.status;
+  const lines = [
+    application.followUpDate ? `Followed up (was due ${application.followUpDate}).` : "Followed up.",
+    application.notes.trim() ? `Plan: ${application.notes.trim()}` : "",
+    outcome,
+    nextFollowUpDate ? `Next follow-up: ${nextFollowUpDate}.` : ""
+  ].filter(Boolean);
+
+  const db = getDatabase();
+  db.transaction(() => {
+    db.prepare(
+      `update applications
+       set follow_up_date = @nextFollowUpDate, notes = '', status = @status, response_status = @status,
+           updated_at = current_timestamp
+       where job_id = @jobId`
+    ).run({ jobId, nextFollowUpDate, status: nextStatus });
+    if (nextStatus !== application.status) {
+      db.prepare("update jobs set status = @status, updated_at = current_timestamp where id = @jobId").run({
+        jobId,
+        status: nextStatus
+      });
+    }
+    insertApplicationNote({ jobId, kind: "follow-up", body: lines.join("\n") });
+  })();
+
+  logActivity("application", jobId, "Follow-up marked done", {
+    previousFollowUpDate: application.followUpDate,
+    nextFollowUpDate,
+    previousStatus: application.status,
+    status: nextStatus
+  });
+}
+
+// ─── Notes log ────────────────────────────────────────────────────────────────
+
+const APPLICATION_NOTE_KINDS: ApplicationNoteKind[] = ["note", "answer", "follow-up"];
+
+export function isApplicationNoteKind(value: string): value is ApplicationNoteKind {
+  return (APPLICATION_NOTE_KINDS as string[]).includes(value);
+}
+
+type ApplicationNoteRow = {
+  id: string;
+  job_id: string;
+  kind: string;
+  question: string;
+  body: string;
+  created_at: string;
+  updated_at: string;
+};
+
+function applicationNoteFromRow(row: ApplicationNoteRow): ApplicationNoteRecord {
+  return {
+    id: row.id,
+    jobId: row.job_id,
+    kind: isApplicationNoteKind(row.kind) ? row.kind : "note",
+    question: row.question,
+    body: row.body,
+    createdAt: row.created_at,
+    updatedAt: row.updated_at
+  };
+}
+
+/** Newest first. */
+export function getApplicationNotes(jobId: string): ApplicationNoteRecord[] {
+  const rows = getDatabase()
+    .prepare(
+      `select id, job_id, kind, question, body, created_at, updated_at
+       from application_notes where job_id = ?
+       order by created_at desc, rowid desc`
+    )
+    .all(jobId) as ApplicationNoteRow[];
+  return rows.map(applicationNoteFromRow);
+}
+
+function insertApplicationNote(input: ApplicationNoteInput): ApplicationNoteRecord {
+  const now = new Date().toISOString();
+  const row: ApplicationNoteRow = {
+    id: randomUUID(),
+    job_id: input.jobId,
+    kind: input.kind,
+    question: input.kind === "answer" ? (input.question ?? "").trim() : "",
+    body: input.body.trim(),
+    created_at: now,
+    updated_at: now
+  };
+  getDatabase()
+    .prepare(
+      `insert into application_notes (id, job_id, kind, question, body, created_at, updated_at)
+       values (@id, @job_id, @kind, @question, @body, @created_at, @updated_at)`
+    )
+    .run(row);
+  return applicationNoteFromRow(row);
+}
+
+export function addApplicationNote(input: ApplicationNoteInput): ApplicationNoteRecord {
+  if (!getJobById(input.jobId)) throw new Error(`Job not found: ${input.jobId}`);
+  if (!input.body.trim()) throw new Error("A note needs some text.");
+  const note = insertApplicationNote(input);
+  logActivity("application", input.jobId, "Application note added", { noteId: note.id, kind: note.kind });
+  return note;
+}
+
+export function updateApplicationNote(id: string, input: { kind?: ApplicationNoteKind; question?: string; body: string }) {
+  if (!input.body.trim()) throw new Error("A note needs some text.");
+  const existing = getDatabase()
+    .prepare("select id, job_id, kind, question, body, created_at, updated_at from application_notes where id = ?")
+    .get(id) as ApplicationNoteRow | undefined;
+  if (!existing) throw new Error(`Note not found: ${id}`);
+  const kind = input.kind ?? (isApplicationNoteKind(existing.kind) ? existing.kind : "note");
+  getDatabase()
+    .prepare(
+      `update application_notes
+       set kind = @kind, question = @question, body = @body, updated_at = @updatedAt
+       where id = @id`
+    )
+    .run({
+      id,
+      kind,
+      question: kind === "answer" ? (input.question ?? "").trim() : "",
+      body: input.body.trim(),
+      updatedAt: new Date().toISOString()
+    });
+  logActivity("application", existing.job_id, "Application note edited", { noteId: id });
+}
+
+export function deleteApplicationNote(id: string) {
+  const existing = getDatabase().prepare("select job_id from application_notes where id = ?").get(id) as
+    | { job_id: string }
+    | undefined;
+  if (!existing) return;
+  getDatabase().prepare("delete from application_notes where id = ?").run(id);
+  logActivity("application", existing.job_id, "Application note deleted", { noteId: id });
+}
+
 export function getGeneratedDocuments(): GeneratedDocumentRecord[] {
   const rows = getDatabase()
     .prepare(
@@ -1407,7 +1627,7 @@ export function getDashboardMetrics(): DashboardMetric[] {
   const jobs = getJobs();
   const applications = getApplications();
   const documents = getGeneratedDocuments();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayIso();
 
   const sevenDaysAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
@@ -1439,7 +1659,7 @@ export function getDashboardMetrics(): DashboardMetric[] {
     {
       label: "Follow-ups due",
       value: String(
-        applications.filter((application) => application.followUpDate && application.followUpDate <= today && application.status !== "Archived").length
+        applications.filter((application) => isFollowUpDue(application.followUpDate, application.status, today)).length
       ),
       detail: "Manual action",
       tone: "warning"
@@ -5980,6 +6200,7 @@ export function deleteJob(jobId: string) {
   const db = getDatabase();
   db.transaction(() => {
     db.prepare("delete from application_answer_drafts where job_id = @jobId").run({ jobId });
+    db.prepare("delete from application_notes where job_id = @jobId").run({ jobId });
     db.prepare("delete from outreach_drafts where job_id = @jobId").run({ jobId });
     db.prepare("delete from company_research where job_id = @jobId").run({ jobId });
     db.prepare("delete from evaluation_feedback where job_id = @jobId").run({ jobId });

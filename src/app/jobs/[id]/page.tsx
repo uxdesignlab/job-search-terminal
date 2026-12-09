@@ -8,12 +8,21 @@ import { PostingResolutionPanel } from "@/components/posting-resolution-panel";
 import { Badge, ExternalLinkButton, SubmitButton } from "@/components/ui";
 import { Shell } from "@/components/ui/shell";
 import { isApplicationStatus } from "@/lib/applications/status";
+import { addDaysIso, isIsoDate, todayIso } from "@/lib/applications/follow-up";
 import { formatPostedDate } from "@/lib/dates";
 import {
+  addApplicationNote,
   archiveJob,
+  completeApplicationFollowUp,
+  deleteApplicationNote,
   deleteJob,
   getApplicationAnswerDrafts,
   getApplicationByJobId,
+  getApplicationNotes,
+  isApplicationNoteKind,
+  rescheduleApplicationFollowUp,
+  setApplicationFollowUp,
+  updateApplicationNote,
   getEvaluationByJobId,
   getEmailImportEvidence,
   getGeneratedDocumentById,
@@ -89,6 +98,13 @@ function validTab(t: string | undefined): Tab {
 /** The outreach errors that come from a Clay HTTP reply, and so may carry Clay's words. */
 const CLAY_REPLY_ERRORS = new Set(["clay-invalid_credential", "clay-allowance_reached", "clay-rate_limited", "clay-unavailable"]);
 
+/** Module scope, not inside the page: a server action may only close over serializable values. */
+function revalidateApplication(jobId: string) {
+  revalidatePath(`/jobs/${jobId}`);
+  revalidatePath("/applications");
+  revalidatePath("/dashboard");
+}
+
 export default async function JobDetailPage({ params, searchParams }: Props) {
   const { id } = await params;
   const { tab: rawTab, error: outreachError, reason: outreachErrorReason, status: outreachErrorStatus } = await searchParams;
@@ -130,6 +146,7 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
   const action = nextBestAction(stage);
   const progress = opportunityProgress(stage);
   const answerDrafts = getApplicationAnswerDrafts(id);
+  const applicationNotes = getApplicationNotes(id);
   const emailEvidence = getEmailImportEvidence(id);
   const resumes = getResumes();
   const profile = getUserProfile();
@@ -306,6 +323,70 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
     revalidatePath(`/jobs/${id}`);
     revalidatePath("/applications");
     revalidatePath("/dashboard");
+  }
+
+  async function saveFollowUpAction(formData: FormData) {
+    "use server";
+    const followUpDate = String(formData.get("followUpDate") ?? "").trim();
+    if (followUpDate && !isIsoDate(followUpDate)) throw new Error(`Not a date: ${followUpDate}`);
+    setApplicationFollowUp(id, { followUpDate, notes: String(formData.get("notes") ?? "").trim() });
+    revalidateApplication(id);
+  }
+
+  async function completeFollowUpAction(formData: FormData) {
+    "use server";
+    const nextFollowUpDate = String(formData.get("nextFollowUpDate") ?? "").trim();
+    if (nextFollowUpDate && !isIsoDate(nextFollowUpDate)) throw new Error(`Not a date: ${nextFollowUpDate}`);
+    completeApplicationFollowUp(id, { outcome: String(formData.get("outcome") ?? ""), nextFollowUpDate });
+    revalidateApplication(id);
+  }
+
+  async function snoozeFollowUpAction(formData: FormData) {
+    "use server";
+    const days = Number(formData.get("days"));
+    if (!Number.isInteger(days) || days < 1 || days > 60) throw new Error(`Unsupported snooze: ${days}`);
+    rescheduleApplicationFollowUp(id, addDaysIso(todayIso(), days));
+    revalidateApplication(id);
+  }
+
+  async function clearFollowUpAction() {
+    "use server";
+    const current = getApplicationByJobId(id);
+    setApplicationFollowUp(id, { followUpDate: "", notes: current?.notes ?? "" });
+    revalidateApplication(id);
+  }
+
+  async function addNoteAction(formData: FormData) {
+    "use server";
+    const kind = String(formData.get("kind") ?? "note");
+    const body = String(formData.get("body") ?? "");
+    if (!body.trim()) return;
+    addApplicationNote({
+      jobId: id,
+      kind: isApplicationNoteKind(kind) ? kind : "note",
+      question: String(formData.get("question") ?? ""),
+      body,
+    });
+    revalidatePath(`/jobs/${id}`);
+  }
+
+  async function updateNoteAction(formData: FormData) {
+    "use server";
+    const kind = String(formData.get("kind") ?? "");
+    const body = String(formData.get("body") ?? "");
+    if (!body.trim()) return;
+    updateApplicationNote(String(formData.get("noteId") ?? ""), {
+      kind: isApplicationNoteKind(kind) ? kind : undefined,
+      question: String(formData.get("question") ?? ""),
+      body,
+    });
+    revalidatePath(`/jobs/${id}`);
+  }
+
+  async function deleteNoteAction(formData: FormData) {
+    "use server";
+    deleteApplicationNote(String(formData.get("noteId") ?? ""));
+    revalidatePath(`/jobs/${id}`);
   }
 
   // ── Derived display values ────────────────────────────────────────────────
@@ -591,8 +672,16 @@ export default async function JobDetailPage({ params, searchParams }: Props) {
             id={id}
             job={job}
             resolvedPosting={resolvedPosting}
+            notes={applicationNotes}
+            noteActions={{ add: addNoteAction, update: updateNoteAction, remove: deleteNoteAction }}
+            followUpActions={{
+              save: saveFollowUpAction,
+              complete: completeFollowUpAction,
+              snooze: snoozeFollowUpAction,
+              clear: clearFollowUpAction,
+            }}
             tabHref={tabHref}
-            updateStatusAction={updateStatusAction}
+            todayIso={todayIso()}
           />
         )}
 
