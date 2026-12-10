@@ -15,6 +15,26 @@ the numbers mean and when they change.
 
 ---
 
+## 0.26.1 — 2026-12-10 — Improve works with the newest OpenAI models, and honest keyword notes
+
+**Fixed**
+
+- **Improve** and resume writing no longer fail with "OpenAI error (HTTP 400):
+  Unsupported value: 'temperature'". With the OpenAI model set to **latest**, the
+  app sent a setting that OpenAI's newest models refuse. It now leaves that
+  setting out for them. If a future model refuses it too, the app asks once more
+  without it instead of failing.
+- Tailored resumes no longer copy a job posting's either/or wording. A posting
+  that asks for "interaction or product design experience" used to show up in
+  bullets word for word, sometimes three times. The writer now sees the two
+  choices separately and is told to use the one that is true. If it copies the
+  wording anyway, the line goes back for one rewrite.
+- The tailoring notes on a resume's preview page now say what really happened to
+  the job's top keywords: which were added, which were already in your resume,
+  and which are still missing. They used to list the posting's keywords as
+  "inserted" even when they were not in the resume at all. Resumes made before
+  this update keep their old notes until you generate them again.
+
 ## 0.26.0 — 2026-12-09 — Follow-ups you can finish, and notes for every job
 
 **Added**

@@ -43,9 +43,47 @@ function humanizeOpenAIError(error: unknown): Error {
   return new Error(error instanceof Error ? error.message : String(error));
 }
 
-/** GPT-5 and the o-series reason before answering, and take no sampling parameters. */
+/**
+ * GPT-5 and every later generation, and the o-series, reason before answering and take
+ * no sampling parameters.
+ *
+ * This used to match only `gpt-5…`. The "latest" setting then resolved to a newer
+ * generation, the check said "not a reasoning model", and every section rewrite and
+ * resume part went out with a temperature the model refused — a 400 on work that would
+ * otherwise have run.
+ */
 export function isOpenAIReasoningModel(model: string): boolean {
-  return /^(gpt-5|o\d)/i.test(model.trim());
+  const id = model.trim().toLowerCase();
+  if (/^o\d/.test(id)) return true;
+  const generation = /^gpt-(\d+)/.exec(id);
+  return generation !== null && Number(generation[1]) >= 5;
+}
+
+/**
+ * A 400 that says the model refuses a tuning parameter we sent — `temperature` on a
+ * reasoning model, `reasoning_effort` on a chat model.
+ *
+ * The name check above is a guess about models that do not exist yet, so it will be
+ * wrong again one day. When it is, the request is retried once without those
+ * parameters: they only nudge the output, and losing the nudge beats losing the answer.
+ */
+export function isUnsupportedTuningError(error: unknown): boolean {
+  if (!(error instanceof OpenAI.BadRequestError)) return false;
+  const text = `${error.message} ${error.param ?? ""}`.toLowerCase();
+  return /temperature|reasoning_effort|top_p/.test(text) && /unsupported|not support/.test(text);
+}
+
+/** Run a request with tuning; if the model refuses the tuning, run it once more without. */
+async function withTuningFallback<T>(
+  tuning: Record<string, unknown>,
+  run: (tuning: Record<string, unknown>) => Promise<T>
+): Promise<T> {
+  try {
+    return await run(tuning);
+  } catch (error) {
+    if (Object.keys(tuning).length === 0 || !isUnsupportedTuningError(error)) throw error;
+    return run({});
+  }
 }
 
 /**
@@ -107,12 +145,14 @@ export class OpenAIProvider implements AIProvider {
   async generateText(messages: AIMessage[], config?: Partial<AIProviderConfig>): Promise<string> {
     try {
       const model = await this.resolveModel(config?.model);
-      const response = await this.client.chat.completions.create({
-        model,
-        max_completion_tokens: config?.maxTokens ?? 4096,
-        ...openAITuningFor(model, config),
-        messages: this.toOpenAIMessages(messages)
-      });
+      const response = await withTuningFallback(openAITuningFor(model, config), (tuning) =>
+        this.client.chat.completions.create({
+          model,
+          max_completion_tokens: config?.maxTokens ?? 4096,
+          ...tuning,
+          messages: this.toOpenAIMessages(messages)
+        })
+      );
       return response.choices[0]?.message?.content ?? "";
     } catch (error) {
       throw humanizeOpenAIError(error);
@@ -122,13 +162,15 @@ export class OpenAIProvider implements AIProvider {
   async generateJSON<T>(messages: AIMessage[], _hint: string, config?: Partial<AIProviderConfig>): Promise<T> {
     try {
       const model = await this.resolveModel(config?.model);
-      const response = await this.client.chat.completions.create({
-        model,
-        max_completion_tokens: config?.maxTokens ?? 4096,
-        ...openAITuningFor(model, config),
-        response_format: { type: "json_object" },
-        messages: this.toOpenAIMessages(messages)
-      });
+      const response = await withTuningFallback(openAITuningFor(model, config), (tuning) =>
+        this.client.chat.completions.create({
+          model,
+          max_completion_tokens: config?.maxTokens ?? 4096,
+          ...tuning,
+          response_format: { type: "json_object" },
+          messages: this.toOpenAIMessages(messages)
+        })
+      );
       return JSON.parse(response.choices[0]?.message?.content ?? "{}") as T;
     } catch (error) {
       throw humanizeOpenAIError(error);
@@ -137,10 +179,13 @@ export class OpenAIProvider implements AIProvider {
 
   async *stream(messages: AIMessage[], config?: Partial<AIProviderConfig>): AsyncIterable<StreamChunk> {
     try {
+      // Same tuning rule as the other calls: this used to send `temperature` to every
+      // model, reasoning ones included.
+      const model = await this.resolveModel(config?.model);
       const stream = this.client.chat.completions.stream({
-        model: await this.resolveModel(config?.model),
+        model,
         max_completion_tokens: config?.maxTokens ?? 4096,
-        temperature: config?.temperature,
+        ...openAITuningFor(model, config),
         messages: this.toOpenAIMessages(messages)
       });
 

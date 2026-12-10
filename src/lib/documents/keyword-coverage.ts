@@ -120,6 +120,52 @@ export function keywordMatchTier(text: string, keyword: KeywordInput): KeywordMa
   return "missing";
 }
 
+/**
+ * The separate phrases a posting's "X or Y" keyword stands for.
+ *
+ * Postings write requirements as choices — "Interaction or product design experience",
+ * "B2B or enterprise SaaS". Handed to the writer as one phrase, models pasted the choice
+ * itself into the resume: "Applied Interaction or product design experience to…", three
+ * times in one GPT-5.6 resume. Splitting it lets the writer use the one that is true.
+ *
+ * A one-word alternative before the last takes the last one's tail, because that is how
+ * the posting meant it: "Interaction or product design experience" is "interaction
+ * design experience" or "product design experience", not "interaction" alone. Longer
+ * alternatives are left as written — "Design Lead or Head of Design" shares no tail.
+ */
+export function keywordAlternatives(keyword: string): string[] {
+  const parts = keyword.split(/\s+or\s+/i).map((part) => part.trim()).filter(Boolean);
+  if (parts.length < 2) return [keyword.trim()];
+  const last = parts[parts.length - 1].split(/\s+/);
+  return parts.map((part, index) => {
+    const words = part.split(/\s+/);
+    if (index === parts.length - 1 || words.length !== 1 || last.length < 2) return part;
+    return [...words, ...last.slice(1)].join(" ");
+  });
+}
+
+/**
+ * A keyword as a writing prompt should show it: plain when it is one phrase, and as
+ * separate choices — with the instruction not to copy the "or" — when it is several.
+ */
+export function keywordForWriter(keyword: string): string {
+  const alternatives = keywordAlternatives(keyword);
+  if (alternatives.length < 2) return keyword;
+  return `${alternatives.join(" / ")} (alternatives — use whichever is true, never the posting's "or" wording)`;
+}
+
+/**
+ * The wording of `keyword` that `text` already carries verbatim: the alternative that is
+ * present, or the keyword itself. Telling the writer to keep "Interaction or product
+ * design experience" verbatim, when the text only says "product design experience",
+ * asked it to write the "or" phrase in.
+ */
+export function presentWording(text: string, keyword: string): string {
+  const alternatives = keywordAlternatives(keyword);
+  if (alternatives.length < 2) return keyword;
+  return alternatives.find((alternative) => keywordMatchTier(text, alternative) === "exact") ?? keyword;
+}
+
 // Whether a keyword phrase (or any of its "or"-alternatives) is present verbatim.
 export function isKeywordInText(text: string, keyword: string): boolean {
   const normalizedText = normalizeForKeywordMatching(text);

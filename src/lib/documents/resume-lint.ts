@@ -1,5 +1,5 @@
 import type { JobKeywordSignal } from "../db/types";
-import { isKeywordInText } from "./keyword-coverage";
+import { isKeywordInText, keywordAlternatives } from "./keyword-coverage";
 import type { ResumeTemplateInput } from "./resume-template";
 
 /**
@@ -72,7 +72,8 @@ export type LintRule =
   | "repeated-opener"
   | "duplicate"
   | "empty"
-  | "tacked-keyword";
+  | "tacked-keyword"
+  | "copied-or-phrase";
 
 export type LintIssue = {
   rule: LintRule;
@@ -139,6 +140,14 @@ export function lintPart(kind: LintPartKind, lines: string[], placedKeywords: st
         })
       );
       if (tacked) issues.push({ rule: "tacked-keyword", index, message: `"${tacked}" is tacked onto the end of a sentence. Work it into what the line says, or leave it out.` });
+    }
+    // The posting's either/or wording pasted in whole — "Applied interaction or product
+    // design experience to…" — is a requirement copied, not a claim made.
+    if (prose) {
+      const copied = placedKeywords.find((keyword) =>
+        keywordAlternatives(keyword).length > 1 && lower.includes(normalize(keyword))
+      );
+      if (copied) issues.push({ rule: "copied-or-phrase", index, message: `Copies the posting's "${copied}" wording. Use the one alternative that is true — ${keywordAlternatives(copied).map((alt) => `"${alt}"`).join(" or ")} — in a sentence of its own.` });
     }
     if ((kind === "role" || kind === "impact") && text.length > MAX_BULLET_CHARS) {
       issues.push({ rule: "too-long", index, message: `Runs ${text.length} characters, past two printed lines (${MAX_BULLET_CHARS}).` });
