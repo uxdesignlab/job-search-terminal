@@ -2,6 +2,7 @@ import type { ApplicationRequirement, EvaluationRecord, JobKeywordSignal, JobRec
 import { getWritingStyle } from "../db/queries";
 import { formatStyleForPrompt } from "../profile/writing-style-extractor";
 import type { ResumeTemplateInput } from "./resume-template";
+import { keywordForWriter } from "./keyword-coverage";
 
 /**
  * Prompt blocks for resume writing, shared by every part the unit writer produces
@@ -59,7 +60,7 @@ export function buildKeywordsBlock(keywords: string[]): string {
   if (keywords.length === 0) {
     return "(None listed — rely on the source resume only.)";
   }
-  return keywords.map((k) => `- ${k}`).join("\n");
+  return keywords.map((k) => `- ${keywordForWriter(k)}`).join("\n");
 }
 
 export function buildStrengthsBlock(strengths: string[]): string {
@@ -164,7 +165,7 @@ ${formatted}`;
 
 export function buildMissingKeywordsBlock(missingKeywords: string[]): string {
   if (missingKeywords.length === 0) return "";
-  return `\n\nKeywords absent from current draft — prioritize weaving these in:\n${missingKeywords.map((k) => `- ${k}`).join("\n")}`;
+  return `\n\nKeywords absent from current draft — prioritize weaving these in:\n${missingKeywords.map((k) => `- ${keywordForWriter(k)}`).join("\n")}`;
 }
 
 // The model was only ever told what the draft was missing. Without the other
@@ -198,21 +199,21 @@ export function buildKeywordStrategyBlock(
     parts.push(
       `### Evidence-supported, high-priority job language:\n` +
       `Use these naturally where they make the candidate's actual evidence clearer. Preserve exact wording when it reads well, because literal recruiter searches may use it. Do not force every phrase or repeat it mechanically.\n` +
-      highPriorityConfirmed.map((signal) => `- ${signal.keyword} [${signal.priority}; ${signal.category}] — ${signal.rationale}`).join("\n")
+      highPriorityConfirmed.map((signal) => `- ${keywordForWriter(signal.keyword)} [${signal.priority}; ${signal.category}] — ${signal.rationale}`).join("\n")
     );
   }
 
   if (preferredConfirmed.length > 0) {
     parts.push(
       `### Evidence-supported, preferred language — optional:\n` +
-      preferredConfirmed.map((signal) => `- ${signal.keyword} [${signal.category}]`).join("\n")
+      preferredConfirmed.map((signal) => `- ${keywordForWriter(signal.keyword)} [${signal.category}]`).join("\n")
     );
   }
 
   if (candidateList.length > 0) {
     parts.push(
       `### Job requirements not confirmed in candidate evidence — treat as gaps, not insertion targets:\n` +
-      candidateList.map((signal) => `- ${signal.keyword} [${signal.priority}; ${signal.category}]`).join("\n")
+      candidateList.map((signal) => `- ${keywordForWriter(signal.keyword)} [${signal.priority}; ${signal.category}]`).join("\n")
     );
   }
 
@@ -223,13 +224,13 @@ export function buildKeywordStrategyBlock(
       parts.push(
         `### Must-have job language the candidate's evidence supports but the draft does not yet state:\n` +
         `Work each of these into the selected sections unless doing so would misstate the evidence. These are the phrases the posting screens on, and the draft currently misses them.\n` +
-        critical.map((signal) => `- ${signal.keyword} [${signal.category}]`).join("\n")
+        critical.map((signal) => `- ${keywordForWriter(signal.keyword)} [${signal.category}]`).join("\n")
       );
     }
     if (rest.length > 0) {
       parts.push(
         `### Supported phrases absent from the draft — consider only when relevant to the selected section:\n` +
-        rest.map((signal) => `- ${signal.keyword}`).join("\n")
+        rest.map((signal) => `- ${keywordForWriter(signal.keyword)}`).join("\n")
       );
     }
   }

@@ -14,7 +14,7 @@ import type {
   SkillRecord,
   UserProfileRecord,
 } from "../db/types";
-import { keywordMatchTier } from "./keyword-coverage";
+import { keywordForWriter, keywordMatchTier, presentWording } from "./keyword-coverage";
 import {
   buildBackgroundBlock,
   buildGapContext,
@@ -269,13 +269,14 @@ export function buildUnitTask(ctx: UnitWriterContext, input: UnitInput): string 
   }
 
   if (input.placeKeywords && input.placeKeywords.length > 0) {
-    parts.push(`Job language the resume does not yet use, which this part is the best place for. Work each phrase in once, only where it is true of these lines and reads naturally; otherwise leave it out:\n${input.placeKeywords.map((keyword) => `- ${sentenceCase(keyword)}`).join("\n")}`);
+    parts.push(`Job language the resume does not yet use, which this part is the best place for. Work each phrase in once, only where it is true of these lines and reads naturally; otherwise leave it out:\n${input.placeKeywords.map((keyword) => `- ${keywordForWriter(sentenceCase(keyword))}`).join("\n")}`);
   }
 
   const text = input.lines.join("\n");
   const keep = ctx.keywordSignals
     .map((signal) => signal.keyword)
-    .filter((keyword) => keywordMatchTier(text, keyword) === "exact");
+    .filter((keyword) => keywordMatchTier(text, keyword) === "exact")
+    .map((keyword) => presentWording(text, keyword));
   if (keep.length > 0) {
     parts.push(`Job phrases already here — keep each one verbatim somewhere in this part, however else you change the lines:\n${keep.map((keyword) => `- ${keyword}`).join("\n")}`);
   }

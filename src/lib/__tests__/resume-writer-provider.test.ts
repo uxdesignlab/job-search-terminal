@@ -79,6 +79,15 @@ describe("per-model request tuning", () => {
     expect(isOpenAIReasoningModel("o4-mini")).toBe(true);
     expect(isOpenAIReasoningModel("gpt-4.1")).toBe(false);
   });
+
+  it("treats every generation after GPT-5 as a reasoning model too", () => {
+    // "latest" resolves to whatever OpenAI ships next; matching only "gpt-5" sent a
+    // temperature to the next generation and every section rewrite failed with a 400.
+    expect(isOpenAIReasoningModel("gpt-6")).toBe(true);
+    expect(isOpenAIReasoningModel("gpt-6.1-sol")).toBe(true);
+    expect(isOpenAIReasoningModel("gpt-10")).toBe(true);
+    expect(isOpenAIReasoningModel("gpt-4o")).toBe(false);
+  });
 });
 
 let tempDir: string | null = null;

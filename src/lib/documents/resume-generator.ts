@@ -27,7 +27,7 @@ import {
   type UnitWriterContext,
 } from "./resume-unit-writer";
 import { checkResume } from "./resume-lint";
-import { keywordCoverageFor, keywordStrengthDetailsForText, isKeywordInText } from "./keyword-coverage";
+import { keywordCoverageFor, keywordStrengthDetailsForText, isKeywordInText, missingKeywordsFor } from "./keyword-coverage";
 import { auditDraftAgainstEvidence, evidenceTextForDraft, revertUnsupportedMetrics, type EvidenceAudit, type EvidenceAuditIssue } from "./evidence-audit";
 import { describeRestores, restoreLostKeywords, type KeywordRestore } from "./keyword-preservation";
 import { analyzeTailoringEffect, describeUnchanged } from "./tailoring-effect";
@@ -355,7 +355,10 @@ export async function buildTailoredDraft(jobId: string, options: BuildDraftOptio
   const preserved = restoreLostKeywords(orderedSource, reverted.draft, keywordSignals);
   const draft = injectMissingConfirmedKeywordsIntoSkills(preserved.draft, confirmedKwsForInjection, resolvedSectionModes, keywordSignals);
   const keywordCoverage = keywordCoverageFor(draft, keywordSignals);
-  const tailoringPlan = buildTailoringPlan(evaluation, baseResume, keywordCoverage, keywordSignals, preserved.restored);
+  const tailoringPlan = buildTailoringPlan(evaluation, baseResume, keywordCoverage, keywordSignals, preserved.restored, {
+    source: orderedSource,
+    draft,
+  });
   const checks = checkResume(draft, keywordSignals, confirmedKwsForInjection.concat(
     keywordSignals.filter((signal) => signal.category === "title" && isKeywordInText(evidenceText, signal.keyword)).map((signal) => signal.keyword)
   ), job.title);
@@ -1371,17 +1374,47 @@ function rankItems(items: string[], keywords: string[]) {
   );
 }
 
+/**
+ * What happened to the posting's top keywords, measured on the finished draft.
+ *
+ * This line used to read "Top keywords inserted only where supported:" followed by the
+ * posting's first eight keywords — whatever the writer did. Checked against real
+ * resumes, two to seven of the eight listed were in none of them, so the plan claimed
+ * work the model had not done. Each keyword is now sorted by what the text shows:
+ * added by this run, already in the source resume, or still missing.
+ */
+export function describeTopKeywords(
+  keywordSignals: JobKeywordSignal[],
+  source: ResumeTemplateInput,
+  draft: ResumeTemplateInput,
+  limit = 8
+): string[] {
+  const top = keywordSignals.slice(0, limit).map((signal) => signal.keyword);
+  if (top.length === 0) return ["Top job keywords: none captured."];
+  const missingFromDraft = new Set(missingKeywordsFor(draft, top));
+  const missingFromSource = new Set(missingKeywordsFor(source, top));
+  const added = top.filter((keyword) => !missingFromDraft.has(keyword) && missingFromSource.has(keyword));
+  const kept = top.filter((keyword) => !missingFromDraft.has(keyword) && !missingFromSource.has(keyword));
+  const absent = top.filter((keyword) => missingFromDraft.has(keyword));
+  const lines: string[] = [];
+  if (added.length > 0) lines.push(`Top job keywords added: ${added.join(", ")}.`);
+  if (kept.length > 0) lines.push(`Top job keywords already in the base resume: ${kept.join(", ")}.`);
+  if (absent.length > 0) lines.push(`Top job keywords not in this resume: ${absent.join(", ")}.`);
+  return lines;
+}
+
 function buildTailoringPlan(
   evaluation: EvaluationRecord,
   resume: ResumeRecord,
   keywordCoverage: number,
   keywordSignals: JobKeywordSignal[],
-  restored: KeywordRestore[] = []
+  restored: KeywordRestore[],
+  drafts: { source: ResumeTemplateInput; draft: ResumeTemplateInput }
 ) {
   const plan = [
     `Base resume selected: ${resume.name}.`,
     `Role archetype: ${evaluation.roleArchetype}.`,
-    `Top keywords inserted only where supported: ${keywordSignals.slice(0, 8).map((signal) => signal.keyword).join(", ") || "none captured"}.`,
+    ...describeTopKeywords(keywordSignals, drafts.source, drafts.draft),
     `Proof points reordered by overlap with the job/evaluation keywords.`,
     `Keyword coverage: ${keywordCoverage}%.`
   ];

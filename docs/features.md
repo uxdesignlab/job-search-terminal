@@ -1107,6 +1107,21 @@ before the bullets it summarised.
   "cross-functional collaboration"; single words and acronyms keep theirs), and the rubric
   forbids bolting a phrase onto a sentence end. Measured on a real summary, a model did
   both anyway until the check below sent it back.
+- **Either/or job phrases are split before the writer sees them.** Postings phrase
+  requirements as choices ("Interaction or product design experience", "B2B or
+  enterprise SaaS"). Shown whole, the writer pasted the choice into the resume —
+  "Applied Interaction or product design experience to…" three times in one
+  `gpt-5.6-sol` resume, "Managed other designers" twice in a `gemma4:31b` one.
+  `keywordAlternatives()` in `keyword-coverage.ts` splits such a keyword on " or ", and a
+  one-word alternative before the last takes the last one's tail ("interaction design
+  experience" / "product design experience"; "B2B SaaS" / "enterprise SaaS").
+  Alternatives of several words are left as written ("Design Lead" / "Head of Design").
+  `keywordForWriter()` shows the split form in every keyword list the writer gets —
+  `buildKeywordStrategyBlock`, `buildKeywordsBlock`, `buildMissingKeywordsBlock`, and a
+  part's own placement list — with an instruction to use whichever is true and never the
+  "or" wording. A part's "keep verbatim" list names the alternative the lines actually
+  carry (`presentWording()`), not the whole choice. Coverage matching is unchanged: it
+  already counted any one alternative as a match.
 - **One repair, bounded.** Each part is checked by `lintPart` (see *Resume checks*).
   A part with a lint issue is sent back once. The summary and key achievements also
   get one retry if their wording is unchanged, even when the model only reordered
@@ -1151,8 +1166,12 @@ too, so it stays free of Node APIs.
   over 240 characters, a summary over 4 sentences or 90 words, two bullets in one job
   opening with the same verb, duplicate and empty lines, and — given the job phrases the
   part did not already carry — any such phrase tacked onto the end of a sentence with a
-  connective ("… using user-centered design."). Skills are checked only for duplicates
-  and empties.
+  connective ("… using user-centered design."), or a posting's either/or phrase
+  pasted in whole (`copied-or-phrase`: "Applied interaction or product design
+  experience to…"), whose message names the alternatives to choose from. Both rules
+  run only on the writer's own repair pass, where the placed phrases are known; the
+  ATS & recruiter checks panel does not show them. Skills are checked only for
+  duplicates and empties.
 - `checkResume(draft, keywordSignals, supportedKeywords, targetTitle)` — the whole-draft
   **ATS & recruiter checks** report: the target role's words in the headline or summary;
   every must-have phrase the evidence supports shown in the summary or a bullet, not only
@@ -1186,10 +1205,21 @@ each adapter maps them to what its resolved model accepts:
 | Provider | `reasoning: "low"` | `temperature` |
 |---|---|---|
 | Ollama | `reasoning_effort: "none"` — thinking off (a one-bullet rewrite went from 770 tokens / 27s to 17 tokens / 1s) | sent |
-| OpenAI GPT-5 / o-series | `reasoning_effort: "low"` | not sent — reasoning models reject it |
-| OpenAI older chat models | not sent | sent |
+| OpenAI GPT-5 and every later generation (`gpt-6`, `gpt-6.1-sol`, …), and the o-series | `reasoning_effort: "low"` | not sent — reasoning models reject it |
+| OpenAI older chat models (`gpt-4.x`, `gpt-4o`) | not sent | sent |
 | Anthropic | `output_config.effort: "low"` on Opus 4.5+, Sonnet 4.6+, Fable, Mythos; not sent on Haiku 4.5 / Sonnet 4.5, where it errors | sent only to models that still accept sampling (Opus ≤ 4.6, Sonnet/Haiku 4.x); Opus 4.7+, Sonnet 5, and Fable reject it with a 400 |
 | Gemini | not sent — thinking controls differ across Gemini generations and a rejected parameter would fail the call | sent |
+
+`isOpenAIReasoningModel()` in `src/lib/ai/openai.ts` reads the generation number, so any
+`gpt-<N>` with N ≥ 5 counts as a reasoning model. It used to match only the literal
+`gpt-5` prefix; once the **latest** setting resolved to a newer generation, every Improve
+and resume-writing call went out with `temperature: 0.3`, and OpenAI refused it with
+`HTTP 400: Unsupported value: 'temperature'`. Because a name check is a guess about models
+that do not exist yet, the OpenAI adapter also retries a request once **without** its
+tuning parameters when OpenAI answers a 400 naming `temperature`, `top_p`, or
+`reasoning_effort` as unsupported (`isUnsupportedTuningError()` / `withTuningFallback()`).
+Any other 400 still fails immediately. `stream()` now uses the same tuning rule; it
+previously sent `temperature` to every model.
 
 After the change the same job generated in 2m22s on the same local model (preparation
 1m09s including model load, writing 1m12s); regenerating it reused the preparation and
@@ -1455,7 +1485,7 @@ placed first burned the entire budget and the cloud provider configured behind i
 got its turn. The run failed as `Application preparation Generation exceeded 150s and was
 abandoned` instead of falling over, and because preparation is the **only** source of ATS
 keyword signals, the resume that followed was tailored against nothing: `0%` keyword
-coverage, `Top keywords inserted only where supported: none captured`, and the base lane
+coverage, `Top job keywords: none captured`, and the base lane
 merely reordered. The bound now comes from `totalGenerationDeadlineMs` over the chain's
 provider names (`runDeadlineMs` in `src/lib/application-preparation/index.ts`).
 
@@ -2098,6 +2128,14 @@ approved-resume builder experience with identical section controls on every sect
   lines that were kept and the phrases they saved. Without this a rewrite could
   turn "service design" into "service maps" and come back with fewer matches than
   the untouched resume while still reporting healthy coverage.
+- **Tailoring plan reports keywords from the finished draft** —
+  `describeTopKeywords()` in `resume-generator.ts` sorts the posting's top eight
+  keywords into three lines on the preview page: **Top job keywords added** (in the
+  draft, not in the source resume), **Top job keywords already in the base resume**,
+  and **Top job keywords not in this resume**, using the same matcher as keyword
+  coverage. The line it replaces, "Top keywords inserted only where supported:",
+  listed the posting's first eight keywords whatever the writer did; checked against
+  five real resumes, two to seven of the eight it named appeared nowhere in them.
 - **No-op tailoring detection** — a provider outage is already reported, but a
   model that runs and declines to rewrite was not: the draft stored a supported
   audit over source content and read as tailored. Every selected section is now
