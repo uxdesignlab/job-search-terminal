@@ -12,6 +12,7 @@ import { getCustomScanSources } from "@/lib/db/queries";
 import { safeFetch } from "@/lib/safe-fetch";
 import { computeBackoffMs, fetchWithRetry, retryAfterMs, type BackoffConfig } from "./transient-retry";
 import type { AIMessage } from "@/lib/ai/provider";
+import { isBraveCapReached, reserveBraveRequest } from "@/lib/integrations/brave-budget";
 
 export const OUTPUT_PATH = path.join(process.cwd(), "data", "discovered-sources.json");
 const PORTALS_PATH = path.join(process.cwd(), "config", "portals.yml");
@@ -910,11 +911,20 @@ export async function runSearchDiscovery(
   const queryErrors: string[] = [];
   let totalCrawled = 0;
 
-  for (const { query, provider } of SEARCH_PATTERNS) {
+  patterns: for (const { query, provider } of SEARCH_PATTERNS) {
     onProgress?.(`Searching Brave: ${query}…`);
     for (let page = 0; page < BRAVE_PAGES_PER_PATTERN; page++) {
       const offset = page * BRAVE_RESULTS_PER_PAGE;
       let results: BraveSearchResult[] = [];
+      try {
+        reserveBraveRequest("source_discovery");
+      } catch (err) {
+        if (!isBraveCapReached(err)) throw err;
+        // This month's Brave limit is used up: stop every pattern, keep what was found.
+        queryErrors.push(err.message);
+        onProgress?.(`Warning: ${err.message}`);
+        break patterns;
+      }
       try {
         results = await queryBraveSearch(braveApiKey, query, offset);
       } catch (err) {

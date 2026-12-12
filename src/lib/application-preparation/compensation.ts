@@ -1,6 +1,7 @@
 import { safeFetch } from "../safe-fetch";
 import { getAISettings } from "../db/queries";
 import { tryGetActiveProvider } from "../ai/factory";
+import { reserveBraveRequest } from "../integrations/brave-budget";
 import type { CompensationResearchStatus, CompensationSource, JobRecord, MarketCompensation, PostedCompensation } from "../db/types";
 
 /**
@@ -95,6 +96,9 @@ export async function researchMarketCompensation(job: Pick<JobRecord, "title" | 
 
   if (braveKey) {
     try {
+      // Throws when this month's Brave limit is used up; the lookup then falls
+      // through exactly as it does with no Brave key.
+      reserveBraveRequest("compensation");
       const sources = await braveCompensationSearch(braveKey, query);
       if (sources.length > 0) {
         return {

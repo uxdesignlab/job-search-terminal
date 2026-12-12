@@ -2736,6 +2736,31 @@ would encrypt the whole list into the page and post it back on every call.
   findings into `data/discovered-sources.json` without overwriting existing
   entries.
 
+### Brave Search monthly cap
+
+Every Brave Search request the app makes is counted and capped
+(`src/lib/integrations/brave-budget.ts`, table `brave_usage`, migration `0074`).
+The cap is 250 a month across all three callers: **Search for companies**
+(`source_discovery`, up to 4 patterns × 5 pages = 20 a run), **Find posting**
+(`posting_resolver`), and salary research while preparing answers (`compensation`).
+`JST_BRAVE_MONTHLY_CAP` overrides it.
+
+- **Checked before the request.** `reserveBraveRequest()` counts the request in the
+  same SQLite transaction that checks the month's total, then the fetch runs. A
+  refused request is never sent and never counted.
+- **Fails closed.** If the count cannot be read, no request is sent.
+- **Why 250.** The same key is shared with the UXDL marketing Worker, which has its
+  own cap of 600. Brave's free credit is reported to cover about 1,000 requests a
+  month, and Brave sends no monthly count back for this key, so each tool caps its
+  own share: 850 together, with room to spare.
+- **What each caller does at the cap.** Search for companies stops every pattern and
+  keeps what it found, with the reason in its errors. Find posting returns the
+  company-board matches and a `braveNotice`, shown in the panel. Salary research falls
+  through to the provider's `webSearch`, exactly as with no Brave key.
+- **Telling the user.** `BraveUsageBanner` (in the shell, under the AI credits banner)
+  shows on every page from 80% (yellow, `role="status"`) and at the cap (red,
+  `role="alert"`). Settings → Companies shows "Brave searches this month: N of 250".
+
   Both labels name their method and their outcome. The previous pair — "Scan for new
   sources" and "Search discover" — read as if only one of them scanned and left the
   other's job ambiguous; in fact both look for companies you are not tracking yet, and

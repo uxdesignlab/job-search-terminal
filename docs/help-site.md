@@ -87,6 +87,7 @@ found with **no help coverage at all** are now covered:
 | Archived jobs | `/archived`, linked from the Jobs header | `applications` guide → `archived-page` |
 | Follow-up actions and job Notes | Apply tab, Applications overdue box | `applications` guide → `follow-ups`, `notes`; `troubleshooting` → `follow-up-stuck` |
 | Email job-alert imports | Pending candidate approval flow | `job-search` guide → `email-alerts` |
+| Brave Search monthly limit | Banner on every page, Settings → Companies | `troubleshooting` → `brave-paused`; setup steps in `getting-started` and `ai-providers` |
 
 The same pass added the story-consolidation wizard (`/interview-prep/consolidate`)
 to `interview-prep` → `consolidate`, an `insights-empty` troubleshooting entry, and

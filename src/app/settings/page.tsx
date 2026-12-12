@@ -1,3 +1,4 @@
+import { getBraveUsage } from "@/lib/integrations/brave-budget";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 import Link from "next/link";
@@ -198,6 +199,7 @@ export default async function SettingsPage({
   const latestSourceCheck = needsSourceList ? getLatestSourceCheckRun() : undefined;
 
   const settings = getAISettings();
+  const braveUsage = activeTab === "scan-sources" && settings.braveSearchApiKey ? getBraveUsage() : null;
   // Mask keys before they reach the client component — the full value is never
   // serialised into the RSC payload. The form detects the mask sentinel and
   // skips re-saving unchanged fields.
@@ -673,6 +675,12 @@ export default async function SettingsPage({
                 )}
               </div>
             </div>
+            {braveUsage && (
+              <p className="mb-4 text-xs text-muted">
+                Brave searches this month: {braveUsage.used} of {braveUsage.cap}. Search for companies uses up to 20 a
+                run. At {braveUsage.cap}, Brave pauses until the 1st, so the free credit is never passed.
+              </p>
+            )}
             <ScanSourcesTable
               packedSources={packScanSources(allCompanies, latestSourceCheck?.results)}
               onToggle={toggleSourceEnabledAction}

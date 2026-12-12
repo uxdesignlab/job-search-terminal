@@ -139,7 +139,7 @@ export const helpPages: HelpPage[] = [
           },
           {
             title: "Brave Search — find more companies to watch",
-            body: "This one does not find jobs. It finds new companies whose job pages the app can then watch. Sign up at brave.com/search/api for a free key, worth 2,000 searches a month, and paste it into the same Job search keys section. A Search for companies button then appears in Settings → Companies.",
+            body: "This one does not find jobs. It finds new companies whose job pages the app can then watch. Sign up at brave.com/search/api for a key and paste it into the same Job search keys section. A Search for companies button then appears in Settings → Companies. Brave gives a free credit each month (its site shows the current amount). The app stops itself at 250 Brave searches a month so you stay inside it.",
           },
         ],
         callout: {
@@ -366,7 +366,7 @@ export const helpPages: HelpPage[] = [
         steps: [
           {
             title: "Brave Search API key",
-            body: "This one finds companies, not jobs. It searches the web for company job pages the app knows how to read, and adds what it finds to a list for you to review — it never switches a company on by itself. Sign up at brave.com/search/api for a free key worth 2,000 searches a month. A Search for companies button then appears in Settings → Companies.",
+            body: "This one finds companies, not jobs. It searches the web for company job pages the app knows how to read, and adds what it finds to a list for you to review — it never switches a company on by itself. Sign up at brave.com/search/api for a key. A Search for companies button then appears in Settings → Companies. The app makes at most 250 Brave searches a month, so a free key is not charged. Settings → Companies shows how many are used.",
           },
           {
             title: "Adzuna App ID and API Key",
@@ -1537,6 +1537,16 @@ export const helpPages: HelpPage[] = [
           "If you imported jobs from a private page before this update, run Verify active postings again. The app now treats the import's automatic link lookup as part of the scan, so untouched Found jobs can appear in the cleanup preview.",
           "If archiving fails, retry. An archive batch is saved together, so a database failure does not leave half the batch archived. Open Why jobs were kept to inspect skipped results.",
           "Older actions that left no saved record may not be recognized as activity. Review the candidates before confirming; you can restore mistakes from Archived.",
+        ],
+      },
+      {
+        id: "brave-paused",
+        title: "A banner says Brave Search is paused, or searches are nearly used up",
+        bullets: [
+          "The app makes at most 250 Brave searches a month, so your Brave key is not charged. A yellow banner appears on every page at 200. A red one appears when all 250 are used.",
+          "While it is paused, Search for companies stops early and keeps what it already found. Find posting still checks the company's job boards but skips the web search. Salary research uses your AI provider's web search instead, or says it could not look it up.",
+          "It starts again on the 1st of the month. Nothing is charged and nothing needs to be turned back on.",
+          "Settings → Companies shows how many Brave searches are used this month. One run of Search for companies can use up to 20.",
         ],
       },
       {

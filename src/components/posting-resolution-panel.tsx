@@ -17,6 +17,7 @@ type SearchResult = {
   candidates: Candidate[];
   externalSearchUrl: string;
   usedBrave: boolean;
+  braveNotice?: string;
 };
 
 type Props = {
@@ -161,6 +162,9 @@ export function PostingResolutionPanel({ jobId, searchQuery, evidence, variant =
                 </a>
               </p>
             )}
+            {searchResult.braveNotice ? (
+              <p className="text-xs text-muted" role="status">{searchResult.braveNotice}</p>
+            ) : null}
             {isBoard && searchResult.candidates.length > 0 ? (
               <p className="text-xs text-muted">
                 Not the right posting?{" "}
