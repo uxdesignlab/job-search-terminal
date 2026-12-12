@@ -1619,5 +1619,21 @@ export const migrations = [
       );
       create index if not exists application_notes_job_idx on application_notes(job_id, created_at);
     `
+  },
+  {
+    id: "0074_brave_usage",
+    sql: `
+      -- Brave Search requests this app made, by month (YYYY-MM) and caller. The
+      -- monthly cap (src/lib/integrations/brave-budget.ts) is checked against the
+      -- month's total before every request, so the key never runs past the free
+      -- credit. A request the cap refuses is never sent and never counted.
+      create table if not exists brave_usage (
+        period text not null,
+        caller text not null,
+        calls integer not null default 0,
+        updated_at text not null,
+        primary key (period, caller)
+      );
+    `
   }
 ];

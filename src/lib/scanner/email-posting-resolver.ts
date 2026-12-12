@@ -1,6 +1,7 @@
 import { getAISettings, getJobById, markJobUserActivity, updateJobPostingResolution } from "@/lib/db/queries";
 import { buildPostingSearchQuery, isBoardOnlyUrl, needsEmployerPosting } from "@/lib/jobs/posting-resolution";
 import { safeFetch } from "@/lib/safe-fetch";
+import { isBraveCapReached, reserveBraveRequest } from "@/lib/integrations/brave-budget";
 import { fetchJobDescription } from "./jd-fetcher";
 import { findEmployerPostingCandidates, himalayasCompanySlug, type EmployerBoardProvider } from "./employer-posting-lookup";
 
@@ -35,6 +36,8 @@ export async function searchPostingCandidates(jobId: string): Promise<{
   candidates: PostingCandidate[];
   externalSearchUrl: string;
   usedBrave: boolean;
+  /** Set when the web search was skipped because this month's Brave limit is used up. */
+  braveNotice?: string;
 }> {
   const job = getJobById(jobId);
   if (!job) throw new Error(`Job not found: ${jobId}`);
@@ -70,6 +73,12 @@ export async function searchPostingCandidates(jobId: string): Promise<{
 
   if (!settings.braveSearchApiKey) {
     return { query, candidates: boardCandidates, externalSearchUrl: externalSearch, usedBrave: false };
+  }
+  try {
+    reserveBraveRequest("posting_resolver");
+  } catch (error) {
+    if (!isBraveCapReached(error)) throw error;
+    return { query, candidates: boardCandidates, externalSearchUrl: externalSearch, usedBrave: false, braveNotice: error.message };
   }
 
   const params = new URLSearchParams({

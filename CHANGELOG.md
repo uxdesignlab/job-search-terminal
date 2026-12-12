@@ -15,6 +15,18 @@ the numbers mean and when they change.
 
 ---
 
+## 0.27.0 — 2026-12-12 — Brave Search stays free
+
+**Added**
+
+- The app now makes at most 250 Brave Search requests a month, so a free Brave key is never charged. Search for companies, Find posting, and salary research all count toward it.
+- A yellow banner on every page warns at 200 searches, and a red one says when Brave is paused until the 1st. Settings → Companies shows how many are used this month.
+
+**Changed**
+
+- When the limit is reached, Search for companies stops early and keeps what it found, Find posting checks the company's job boards only, and salary research uses your AI provider's web search instead.
+- A database update runs the next time the app starts.
+
 ## 0.26.1 — 2026-12-10 — Improve works with the newest OpenAI models, and honest keyword notes
 
 **Fixed**
